@@ -1,0 +1,66 @@
+name: 更新停車資料並發布
+
+on:
+  schedule:
+    # 每 15 分鐘（GitHub 排程實際上常延遲幾分鐘）
+    - cron: '7,22,37,52 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch: # 可在 Actions 頁面手動執行
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 準備網站檔案
+        run: |
+          mkdir -p site/data
+          cp index.html app.js style.css version.json manifest.webmanifest *.png site/
+      - name: 抓取停車場與剩餘車位
+        id: fetch
+        continue-on-error: true
+        run: node scripts/fetch.mjs site/data
+        env:
+          # 台灣機房代抓服務（movie 專案的 relay/），市府主機擋國外連線時使用；沒設定就略過
+          RELAY_URL: ${{ secrets.RELAY_URL }}
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
+          # 交通部 TDX 金鑰（免費申請）；沒設定就略過
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+      - name: 抓取失敗時沿用線上的舊資料
+        if: steps.fetch.outcome != 'success'
+        run: |
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/parking.json"
+          if curl -fsSL "$url?t=$(date +%s)" -o site/data/parking.json; then
+            echo "::warning::本次抓取失敗，沿用線上舊資料"
+          else
+            echo "::error::抓取失敗，也沒有舊資料可沿用"
+            exit 1
+          fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

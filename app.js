@@ -1,0 +1,207 @@
+// 台中身障停車
+// App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
+const APP_VERSION = '1.0.0';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PAGE = 20;
+
+const S = {
+  data: null,   // { updated, source, lots: [...] }
+  origin: null, // { lat, lng, label }
+  shown: PAGE,
+};
+
+// ---------- 資料 ----------
+async function loadData() {
+  const r = await fetch('data/parking.json?t=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  S.data = await r.json();
+  renderMeta();
+}
+
+function renderMeta() {
+  const d = S.data;
+  if (!d) return;
+  const t = new Date(d.updated);
+  const p = n => String(n).padStart(2, '0');
+  $('#meta').innerHTML = `車位資料更新於 ${t.getMonth() + 1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}（${esc(d.source)}）· <button class="linkbtn" id="btn-reload">重新整理</button>`;
+  $('#btn-reload').onclick = async () => {
+    try { await loadData(); render(); } catch { setStatus('<span class="err">資料讀取失敗，請稍後再試</span>'); }
+  };
+}
+
+// ---------- 距離 ----------
+function distM(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} 公里`;
+
+// ---------- 畫面 ----------
+function setStatus(html) { $('#status').innerHTML = html; }
+
+function perkText(lot) {
+  const plate = lot.progressive ? '掛身障專用車牌：每日 4 小時免費（累進費率）' : '掛身障專用車牌：多數全天免費（累進費率路段為每日 4 小時）';
+  return `♿ <b>貼識別證：每日前 4 小時免費</b><br>${plate}`;
+}
+
+function availHtml(lot) {
+  if (lot.avail === null || lot.avail === undefined || lot.avail < 0) return '<span class="avail na">剩餘車位：無即時資料</span>';
+  const cls = lot.avail === 0 ? 'full' : (lot.avail <= 5 || (lot.total && lot.avail / lot.total < 0.1)) ? 'low' : 'ok';
+  const label = lot.avail === 0 ? '已滿' : `剩 ${lot.avail}`;
+  return `<span class="avail ${cls}">${label}${lot.total ? `<small>/ ${lot.total} 格</small>` : '<small>格</small>'}</span>`;
+}
+
+function navLinks(lot) {
+  const dest = `${lot.lat},${lot.lng}`;
+  return {
+    google: `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`,
+    apple: `https://maps.apple.com/?daddr=${dest}&dirflg=d&q=${encodeURIComponent(lot.name)}`,
+  };
+}
+
+function lotCard(lot) {
+  const nav = navLinks(lot);
+  const kind = lot.kind === 'outsourced' ? '<span class="tag out">公有委外</span>' : lot.kind === 'public' ? '<span class="tag">公有</span>' : '';
+  const fee = lot.fee ? `收費：${esc(lot.fee)}` : '收費：依現場公告（資料未提供）';
+  return `<article class="lot">
+    <div class="lot-head">
+      <div class="lot-name">${esc(lot.name)}</div>
+      <div class="lot-dist">${fmtDist(lot.d)}</div>
+    </div>
+    <div class="lot-row">${availHtml(lot)} ${kind}</div>
+    ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
+    <div class="fee clamp" data-act="expand">${fee}</div>
+    <div class="perk">${perkText(lot)}</div>
+    <div class="actions">
+      <a class="nav" href="${nav.google}" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>
+        導航
+      </a>
+      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple 地圖</a>
+    </div>
+  </article>`;
+}
+
+function render() {
+  const list = $('#list');
+  if (!S.data) { list.innerHTML = ''; return; }
+  if (!S.origin) {
+    setStatus('按「用我的位置」或輸入目的地，列出附近的公有停車場。');
+    list.innerHTML = '';
+    return;
+  }
+  const lots = S.data.lots.map(l => ({ ...l, d: distM(S.origin, l) })).sort((a, b) => a.d - b.d);
+  const near = lots.filter(l => l.d < 30000);
+  if (!near.length) {
+    setStatus(`<b>${esc(S.origin.label)}</b> 附近 30 公里內沒有台中公有停車場資料。`);
+    list.innerHTML = '';
+    return;
+  }
+  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的停車場（直線距離）`);
+  const shown = near.slice(0, S.shown);
+  list.innerHTML = shown.map(lotCard).join('') +
+    (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
+  const more = $('#btn-more');
+  if (more) more.onclick = () => { S.shown += PAGE; render(); };
+}
+
+function setOrigin(o) {
+  S.origin = o;
+  S.shown = PAGE;
+  try { localStorage.setItem('origin', JSON.stringify(o)); } catch {}
+  $('#cands').hidden = true;
+  render();
+  window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
+}
+
+// ---------- 定位 ----------
+function locate() {
+  if (!navigator.geolocation) { setStatus('<span class="err">這個瀏覽器不支援定位，請改輸入目的地。</span>'); return; }
+  setStatus('定位中…');
+  navigator.geolocation.getCurrentPosition(
+    p => setOrigin({ lat: p.coords.latitude, lng: p.coords.longitude, label: '目前位置' }),
+    e => setStatus(`<span class="err">${e.code === 1 ? '沒有定位權限：請到「設定 → 隱私權 → 定位服務」允許 Safari 使用位置，或改輸入目的地。' : '定位失敗，請再試一次或改輸入目的地。'}</span>`),
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+  );
+}
+
+// ---------- 目的地搜尋 ----------
+// 先比對停車場名稱，再用 OpenStreetMap（Nominatim）查地址/地標，限定台中範圍
+async function searchDest(q) {
+  q = q.trim();
+  if (!q) return;
+  setStatus('搜尋中…');
+  const cands = [];
+  for (const l of S.data?.lots || []) {
+    if (l.name.includes(q)) cands.push({ lat: l.lat, lng: l.lng, label: l.name, sub: '停車場' });
+    if (cands.length >= 3) break;
+  }
+  try {
+    const u = new URL('https://nominatim.openstreetmap.org/search');
+    u.search = new URLSearchParams({
+      q, format: 'jsonv2', limit: '6', countrycodes: 'tw', 'accept-language': 'zh-TW',
+      viewbox: '120.45,24.45,121.45,23.98', bounded: '1',
+    });
+    const r = await fetch(u);
+    if (r.ok) {
+      for (const x of await r.json()) {
+        const parts = x.display_name.split(',').map(s => s.trim());
+        cands.push({ lat: +x.lat, lng: +x.lon, label: x.name || parts[0], sub: parts.slice(1, 4).reverse().join('') });
+      }
+    }
+  } catch {}
+  if (!cands.length) { setStatus(`<span class="err">找不到「${esc(q)}」，換個說法試試（例如加上路名或區名）。</span>`); return; }
+  if (cands.length === 1) { setOrigin(cands[0]); return; }
+  setStatus('請選擇目的地：');
+  const box = $('#cands');
+  box.innerHTML = cands.map((c, i) => `<button data-i="${i}">${esc(c.label)}${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</button>`).join('');
+  box.hidden = false;
+  box.onclick = e => {
+    const b = e.target.closest('button');
+    if (b) setOrigin(cands[+b.dataset.i]);
+  };
+}
+
+// ---------- 新版本檢查 ----------
+const newerThan = (a, b) => {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+};
+async function checkNewVersion() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { version } = await r.json();
+    if (version && newerThan(version, APP_VERSION)) {
+      $('#ver').innerHTML = `v${APP_VERSION} · <button class="linkbtn" onclick="location.reload()">有新版 v${esc(version)}，點此更新</button>`;
+    }
+  } catch {}
+}
+
+// ---------- 啟動 ----------
+$('#ver').textContent = `v${APP_VERSION}`;
+$('#btn-locate').onclick = locate;
+$('#dest-form').onsubmit = e => { e.preventDefault(); $('#dest').blur(); searchDest($('#dest').value); };
+$('#list').onclick = e => { const f = e.target.closest('[data-act="expand"]'); if (f) f.classList.toggle('clamp'); };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  checkNewVersion();
+  loadData().then(render).catch(() => {});
+});
+
+(async () => {
+  try { S.origin = JSON.parse(localStorage.getItem('origin')); } catch {}
+  setStatus('讀取停車場資料…');
+  try {
+    await loadData();
+  } catch {
+    setStatus('<span class="err">停車場資料讀取失敗，請稍後再試。</span>');
+    return;
+  }
+  render();
+  checkNewVersion();
+})();

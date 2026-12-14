@@ -1,0 +1,37 @@
+# 台中身障停車
+
+個人使用的網頁 App（PWA），手機優先，可加入 iPhone 主畫面。
+
+- 用手機定位，或輸入目的地，列出附近的**台中公有停車場（含公有委外經營）**，依直線距離排序
+- 顯示名稱、距離、剩餘車位、收費，一鍵開 Google 地圖／Apple 地圖導航
+- 每個停車場標示身障優惠：
+  - 貼身心障礙者專用停車位識別證：公有路邊、路外停車場**每日前 4 小時免費**
+  - 掛身障專用車牌：多數**全天免費**；累進費率路段／停車場為**每日 4 小時**
+  - 公有委外經營的也適用；純民營停車場不列入
+- 頁面底部顯示版本號（`app.js` 的 `APP_VERSION`，與 `version.json` 同步；有新版會提示更新）
+
+## 資料
+
+瀏覽器不直接讀政府網站（CORS、且市府主機擋國外連線），由 GitHub Actions（`.github/workflows/update.yml`）每 15 分鐘執行 `scripts/fetch.mjs`，整理成 `data/parking.json` 後連同網頁一起發布到 GitHub Pages。資料來源依序嘗試：
+
+1. 臺中市政府開放資料「臺中市路外剩餘車位」（data.gov.tw 資料集 83931），直接下載
+2. 同一份檔案經 movie 專案的台灣機房代抓服務（secrets `RELAY_URL`、`RELAY_TOKEN`；代抓服務的 `ALLOW_HOSTS` 要加上 `newdatacenter.taichung.gov.tw`）
+3. 交通部 TDX 停車場 API（secrets `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`，到 https://tdx.transportdata.tw 免費申請）
+
+有 TDX 金鑰時，也會用 TDX 的停車場基本資料補上收費說明、地址與公有／民營。全部失敗時沿用線上上一版資料。金鑰只放在 GitHub secrets，不寫在程式碼裡。
+
+公有／委外／民營的判斷：資料欄位與名稱關鍵字；判斷錯的可以在 `data/overrides.json` 手動修正。
+
+另一個資料集 83600「臺中市身障車位」是路邊身障停車格位置（CSV），第一版尚未使用。
+
+目的地搜尋：先比對停車場名稱，再用 OpenStreetMap Nominatim 查台中範圍的地址、地標。
+
+## 檔案
+
+- `index.html`、`app.js`、`style.css`：網頁
+- `scripts/fetch.mjs`：抓資料、整理格式
+- `data/overrides.json`：手動指定停車場類別
+- `.github/workflows/update.yml`：排程抓資料＋發布 Pages
+- 發布後 `data/source-sample.json` 有原始資料前 3 筆，方便檢查欄位
+
+身障優惠以現場公告與臺中市政府最新規定為準。

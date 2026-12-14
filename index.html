@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>台中身障停車</title>
+  <meta name="description" content="台中公有停車場（含委外經營）依距離排序，顯示剩餘車位、收費與身障優惠，一鍵導航" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="身障停車" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="stylesheet" href="style.css?v=1" />
+</head>
+<body>
+  <header class="topbar safe-top">
+    <h1>台中身障停車</h1>
+  </header>
+
+  <main>
+    <section class="search">
+      <button id="btn-locate" class="primary">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+        用我的位置
+      </button>
+      <form id="dest-form" class="dest" autocomplete="off">
+        <input id="dest" type="search" enterkeyhint="search" placeholder="或輸入目的地，如：臺中榮總" />
+        <button type="submit" class="go">搜尋</button>
+      </form>
+      <div id="cands" class="cands" hidden></div>
+    </section>
+
+    <details class="rules">
+      <summary>身障停車優惠說明</summary>
+      <ul>
+        <li><b>貼身心障礙者專用停車位識別證</b>：台中公有路邊、路外停車場，<b>每日前 4 小時免費</b>，超過部分照一般費率。</li>
+        <li><b>掛身障專用車牌</b>：多數<b>全天免費</b>；<b>累進費率</b>路段／停車場為<b>每日 4 小時</b>免費。</li>
+        <li>公有停車場<b>委外經營</b>的也適用。純民營停車場不適用，所以不列出。</li>
+        <li>出場或繳費時請出示識別證、掛專用車牌；實際以現場公告與市府最新規定為準。</li>
+      </ul>
+    </details>
+
+    <div id="status" class="status"></div>
+    <div id="list"></div>
+  </main>
+
+  <footer class="foot safe-bottom">
+    <p id="meta"></p>
+    <p id="ver"></p>
+  </footer>
+
+  <script src="app.js?v=1"></script>
+</body>
+</html>
