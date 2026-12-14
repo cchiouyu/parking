@@ -48,8 +48,8 @@ jobs:
           if curl -fsSL "$url?t=$(date +%s)" -o site/data/parking.json; then
             echo "::warning::本次抓取失敗，沿用線上舊資料"
           else
-            echo "::error::抓取失敗，也沒有舊資料可沿用"
-            exit 1
+            # 網頁照常發布，頁面會顯示「資料讀取失敗」
+            echo "::error::抓取失敗，也沒有舊資料可沿用；請設定 TDX 金鑰或代抓服務（見 README）"
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
