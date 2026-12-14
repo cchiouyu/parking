@@ -287,6 +287,10 @@ async function main() {
   }
   log(`輸出 ${out.length} 筆（排除民營 ${lots.length - out.length} 筆）`);
   if (!out.length) throw new Error('整理後沒有任何停車場');
+  const kinds = {}; for (const l of out) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
+  log('類別：', JSON.stringify(kinds), '；有剩餘車位數：', out.filter(l => l.avail >= 0 && l.avail !== null).length,
+    '；有收費說明：', out.filter(l => l.fee).length, '；累進：', out.filter(l => l.progressive).length);
+  for (const l of out.filter((_, i) => i % 80 === 0)) log('  範例：', JSON.stringify(l));
 
   await mkdir(OUT_DIR, { recursive: true });
   const data = { updated: new Date().toISOString(), source, count: out.length, lots: out };
