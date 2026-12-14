@@ -190,6 +190,18 @@ async function fetchTdx() {
     try { avail = await tdx(token, 'ParkingAvailability'); } catch (e) { log('TDX 剩餘車位失敗：', e.message); }
     log(`TDX：停車場 ${parks.length} 筆、剩餘車位 ${avail.length} 筆`);
     if (parks[0]) log('TDX 停車場欄位：', Object.keys(parks[0]).join(', '));
+    // 診斷：各類別的筆數與範例名稱、車位種類、收費範例
+    const groups = {};
+    for (const p of parks) {
+      const k = `IsPublic=${p.IsPublic} OperationType=${p.OperationType} CarParkType=${p.CarParkType}`;
+      (groups[k] ||= []).push(str(p.CarParkName));
+    }
+    for (const [k, v] of Object.entries(groups)) log(`  ${k}：${v.length} 筆，例：${v.slice(0, 6).join('、')}`);
+    const st = {};
+    for (const a of avail) for (const s of a.Availabilities || []) st[s.SpaceType] = (st[s.SpaceType] || 0) + 1;
+    log('  剩餘車位 SpaceType 分布：', JSON.stringify(st));
+    if (avail[0]) log('  剩餘車位範例：', JSON.stringify(avail[0]).slice(0, 600));
+    log('  收費範例：', parks.slice(0, 4).map(p => str(p.FareDescription)).join(' ／ ').slice(0, 600));
     const av = new Map(avail.map(a => [a.CarParkID, a]));
     return parks.map(p => {
       const pos = p.CarParkPosition || {};
