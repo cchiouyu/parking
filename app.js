@@ -1,6 +1,6 @@
 // 台中身障停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.0.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,6 +72,7 @@ function lotCard(lot) {
       <div class="lot-name">${esc(lot.name)}</div>
       <div class="lot-dist">${fmtDist(lot.d)}</div>
     </div>
+    ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
     <div class="lot-row">${availHtml(lot)} ${kind}</div>
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
@@ -137,7 +138,7 @@ async function searchDest(q) {
   setStatus('搜尋中…');
   const cands = [];
   for (const l of S.data?.lots || []) {
-    if (l.name.includes(q)) cands.push({ lat: l.lat, lng: l.lng, label: l.name, sub: '停車場' });
+    if (l.name.includes(q) || (l.area || '').includes(q)) cands.push({ lat: l.lat, lng: l.lng, label: l.name, sub: '停車場' });
     if (cands.length >= 3) break;
   }
   try {

@@ -108,6 +108,10 @@ function classify(lot, ov) {
   if (has(ov.outsourced)) return 'outsourced';
   if (has(ov.public)) return 'public';
   const t = `${lot.name} ${lot.opText || ''}`;
+  if (/-民營-|^民營/.test(lot.name)) return 'private';
+  if (lot.opKind === 'private') return 'private';
+  if (/-(BOT|ROT|OT)[-(（]|委外/.test(lot.name) || lot.opKind === 'outsourced') return 'outsourced';
+  if (lot.opKind === 'public') return 'public';
   if (/委外|公辦民營|BOT|OT案/.test(t)) return 'outsourced';
   if (/民營|私有|民辦/.test(t)) return 'private';
   if (lot.isPublic === false) return 'private';
@@ -208,7 +212,13 @@ async function fetchTdx() {
       const coord = fixCoord(num(pos.PositionLat), num(pos.PositionLon));
       if (!coord) return null;
       const a = av.get(p.CarParkID) || {};
-      const carSpace = (a.Availabilities || []).find(s => s.SpaceType === 1 || s.SpaceType === 0);
+      // SpaceType 1＝汽車、2＝機車；只有機車格的停車場不列入
+      const carSpace = (a.Availabilities || []).find(s => s.SpaceType === 1);
+      const motoOnly = (carSpace && !carSpace.NumberOfSpaces && (a.Availabilities || []).some(s => s.SpaceType === 2 && s.NumberOfSpaces > 0))
+        || /機車P/.test(str(p.CarParkName));
+      if (motoOnly) return null;
+      // OperationType：1 公有公營、2 公有委外、3 民營（依 TDX 資料實際內容判讀）
+      const opKind = { 1: 'public', 2: 'outsourced', 3: 'private' }[Number(p.OperationType)];
       const isPublic = p.IsPublic === undefined ? undefined : !!Number(p.IsPublic === true ? 1 : p.IsPublic);
       return {
         id: 'tdx:' + p.CarParkID,
@@ -219,6 +229,7 @@ async function fetchTdx() {
         fee: String(str(p.FareDescription) || '').trim() || null,
         address: String(str(p.Address) || '').trim() || null,
         isPublic,
+        opKind,
         opText: [p.OperationType, p.OperatorName && str(p.OperatorName)].filter(Boolean).join(' '),
         updated: a.DataCollectTime || null,
       };
@@ -242,7 +253,7 @@ async function main() {
       for (const l of lots) {
         const m = td.find(t => t.name === l.name) || td.find(t => dist([l.lat, l.lng], [t.lat, t.lng]) < 60);
         if (!m) continue;
-        l.fee ??= m.fee; l.address ??= m.address; l.isPublic ??= m.isPublic;
+        l.fee ??= m.fee; l.address ??= m.address; l.isPublic ??= m.isPublic; l.opKind ??= m.opKind;
         l.opText = [l.opText, m.opText].filter(Boolean).join(' ');
         if (l.avail === null) { l.avail = m.avail; l.total ??= m.total; }
       }
@@ -262,8 +273,12 @@ async function main() {
     const key = l.id + '|' + l.name;
     if (seen.has(key)) continue;
     seen.add(key);
+    // TDX 名稱格式「北區-交通局-育強P」：拆成 區、管理單位、名稱
+    const parts = l.name.split('-');
+    const short = parts.length >= 3 ? parts.slice(2).join('-') : l.name;
     out.push({
-      id: l.id, name: l.name, lat: l.lat, lng: l.lng,
+      id: l.id, name: short.replace(/P(?=$|[(（])/, '停車場'),
+      area: parts.length >= 3 ? `${parts[0]} · ${parts[1]}` : null, lat: l.lat, lng: l.lng,
       avail: l.avail, total: l.total,
       fee: l.fee || null, address: l.address || null,
       kind, // public | outsourced | unknown
