@@ -24,11 +24,15 @@
 
 另一個資料集 83600「臺中市身障車位」是路邊身障停車格位置（CSV），第一版尚未使用。
 
-目的地搜尋：先比對停車場名稱，再用 OpenStreetMap Nominatim 查台中範圍的地址、地標。
+目的地搜尋：用 Google 地點搜尋（Places API (New) Text Search，偏重台中範圍）；沒有金鑰或失敗時改用 OpenStreetMap Nominatim；另外比對停車場名稱。
+Google 金鑰放在 GitHub secret `GOOGLE_MAPS_KEY`，發布時由 Actions 寫進網站的 `config.js`（repo 裡的 `config.js` 是空的）。金鑰在網頁上看得到，所以要在 Google Cloud 限制：
+- 應用程式限制：網站，只允許 `https://cchiouyu.github.io/*`
+- API 限制：只允許 Places API (New)
 
 ## 檔案
 
 - `index.html`、`app.js`、`style.css`：網頁
+- `config.js`：Google 金鑰（發布時寫入）
 - `scripts/fetch.mjs`：抓資料、整理格式
 - `data/overrides.json`：手動指定停車場類別
 - `.github/workflows/update.yml`：排程抓資料＋發布 Pages

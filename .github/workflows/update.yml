@@ -29,7 +29,12 @@ jobs:
       - name: 準備網站檔案
         run: |
           mkdir -p site/data
-          cp index.html app.js style.css version.json manifest.webmanifest *.png site/
+          cp index.html app.js config.js style.css version.json manifest.webmanifest *.png site/
+      - name: 寫入 Google 地點搜尋金鑰
+        env:
+          # Google Maps Platform 金鑰（請在 Google Cloud 限制只能由本網站、只能用 Places API (New)）；沒設定就用 OpenStreetMap
+          GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
+        run: node -e "require('fs').writeFileSync('site/config.js', 'window.APP_CONFIG = ' + JSON.stringify({ googleMapsKey: process.env.GOOGLE_MAPS_KEY || '' }) + ';\n')"
       - name: 抓取停車場與剩餘車位
         id: fetch
         continue-on-error: true

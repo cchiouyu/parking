@@ -1,6 +1,6 @@
 // 台中身障停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.1.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -132,30 +132,60 @@ function locate() {
 }
 
 // ---------- 目的地搜尋 ----------
-// 先比對停車場名稱，再用 OpenStreetMap（Nominatim）查地址/地標，限定台中範圍
+// 有 Google 金鑰（發布時由 GitHub secret 寫進 config.js）就用 Google 地點搜尋（Places API Text Search），
+// 沒有或失敗時改用 OpenStreetMap（Nominatim）；另外也比對停車場名稱
+const GOOGLE_KEY = (window.APP_CONFIG && window.APP_CONFIG.googleMapsKey) || '';
+const TAICHUNG = { lat: 24.15, lng: 120.67 };
+
+async function googleSearch(q) {
+  const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-goog-api-key': GOOGLE_KEY,
+      'x-goog-fieldmask': 'places.displayName,places.formattedAddress,places.location',
+    },
+    body: JSON.stringify({
+      textQuery: q, languageCode: 'zh-TW', regionCode: 'TW', pageSize: 8,
+      locationBias: { circle: { center: { latitude: TAICHUNG.lat, longitude: TAICHUNG.lng }, radius: 50000 } },
+    }),
+  });
+  if (!r.ok) throw new Error('Google HTTP ' + r.status);
+  const j = await r.json();
+  return (j.places || []).filter(p => p.location).map(p => ({
+    lat: p.location.latitude, lng: p.location.longitude,
+    label: p.displayName?.text || p.formattedAddress,
+    sub: (p.formattedAddress || '').replace(/^\d{3,6}/, '').replace(/^台灣/, ''),
+  }));
+}
+
+async function osmSearch(q) {
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  u.search = new URLSearchParams({
+    q, format: 'jsonv2', limit: '6', countrycodes: 'tw', 'accept-language': 'zh-TW',
+    viewbox: '120.45,24.45,121.45,23.98', bounded: '1',
+  });
+  const r = await fetch(u);
+  if (!r.ok) return [];
+  return (await r.json()).map(x => {
+    const parts = x.display_name.split(',').map(s => s.trim());
+    return { lat: +x.lat, lng: +x.lon, label: x.name || parts[0], sub: parts.slice(1, 4).reverse().join('') };
+  });
+}
+
 async function searchDest(q) {
   q = q.trim();
   if (!q) return;
   setStatus('搜尋中…');
-  const cands = [];
+  let found = [];
+  if (GOOGLE_KEY) { try { found = await googleSearch(q); } catch (e) { console.warn(e); } }
+  if (!found.length) { try { found = await osmSearch(q); } catch {} }
+  const lots = [];
   for (const l of S.data?.lots || []) {
-    if (l.name.includes(q) || (l.area || '').includes(q)) cands.push({ lat: l.lat, lng: l.lng, label: l.name, sub: '停車場' });
-    if (cands.length >= 3) break;
+    if (l.name.includes(q) || (l.area || '').includes(q)) lots.push({ lat: l.lat, lng: l.lng, label: l.name, sub: `停車場 · ${l.area || ''}` });
+    if (lots.length >= 3) break;
   }
-  try {
-    const u = new URL('https://nominatim.openstreetmap.org/search');
-    u.search = new URLSearchParams({
-      q, format: 'jsonv2', limit: '6', countrycodes: 'tw', 'accept-language': 'zh-TW',
-      viewbox: '120.45,24.45,121.45,23.98', bounded: '1',
-    });
-    const r = await fetch(u);
-    if (r.ok) {
-      for (const x of await r.json()) {
-        const parts = x.display_name.split(',').map(s => s.trim());
-        cands.push({ lat: +x.lat, lng: +x.lon, label: x.name || parts[0], sub: parts.slice(1, 4).reverse().join('') });
-      }
-    }
-  } catch {}
+  const cands = [...found, ...lots];
   if (!cands.length) { setStatus(`<span class="err">找不到「${esc(q)}」，換個說法試試（例如加上路名或區名）。</span>`); return; }
   if (cands.length === 1) { setOrigin(cands[0]); return; }
   setStatus('請選擇目的地：');
