@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.5.3';
+const APP_VERSION = '1.6.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,6 +40,58 @@ function distM(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} 公里`;
+
+// ---------- 開車距離（Google Routes API：Compute Route Matrix） ----------
+// 先用直線距離挑出最近的一批，再向 Google 算開車距離與時間，依開車距離重新排序。
+// 同一個起點算過的就記住，不重複計算（每月前 10,000 個「起點→停車場」免費）。
+const ROUTE = { key: '', map: new Map(), pending: new Set(), failed: false };
+const originKey = o => o ? `${o.lat.toFixed(5)},${o.lng.toFixed(5)}` : '';
+
+async function computeDriving(origin, lots) {
+  const r = await fetch('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-goog-api-key': GOOGLE_KEY,
+      'x-goog-fieldmask': 'originIndex,destinationIndex,distanceMeters,duration,condition',
+    },
+    body: JSON.stringify({
+      origins: [{ waypoint: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } } }],
+      destinations: lots.map(l => ({ waypoint: { location: { latLng: { latitude: l.lat, longitude: l.lng } } } })),
+      travelMode: 'DRIVE',
+      routingPreference: 'TRAFFIC_UNAWARE',
+    }),
+  });
+  if (!r.ok) throw new Error('Routes HTTP ' + r.status);
+  return r.json();
+}
+
+function ensureDriving(pool) {
+  if (!GOOGLE_KEY || ROUTE.failed) return;
+  const key = originKey(S.origin);
+  if (ROUTE.key !== key) { ROUTE.key = key; ROUTE.map = new Map(); ROUTE.pending = new Set(); }
+  const need = pool.filter(l => !ROUTE.map.has(l.id) && !ROUTE.pending.has(l.id));
+  if (!need.length) return;
+  need.forEach(l => ROUTE.pending.add(l.id));
+  const origin = S.origin;
+  computeDriving(origin, need).then(rows => {
+    if (ROUTE.key !== key) return; // 起點已經換了
+    for (const row of rows || []) {
+      const l = need[row.destinationIndex];
+      if (!l) continue;
+      ROUTE.map.set(l.id, row.condition === 'ROUTE_EXISTS' && row.distanceMeters != null
+        ? { m: row.distanceMeters, s: parseInt(row.duration, 10) || null } : null);
+    }
+    need.forEach(l => { ROUTE.pending.delete(l.id); if (!ROUTE.map.has(l.id)) ROUTE.map.set(l.id, null); });
+    render();
+  }).catch(e => {
+    console.warn(e);
+    ROUTE.failed = true; // 失敗就改回直線距離，不一直重試
+    need.forEach(l => ROUTE.pending.delete(l.id));
+    render();
+  });
+}
+const fmtDur = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} 分` : `${Math.floor(s / 3600)} 小時 ${Math.round((s % 3600) / 60)} 分`;
 
 // ---------- 畫面 ----------
 function setStatus(html) { $('#status').innerHTML = html; }
@@ -107,7 +159,9 @@ function lotCard(lot) {
   return `<article class="lot${lot.kind === 'private' ? ' private' : ''}">
     <div class="lot-head">
       <div class="lot-name">${esc(lot.name)}</div>
-      <div class="lot-dist">${fmtDist(lot.d)}</div>
+      <div class="lot-dist">${lot.drive
+        ? `開車 ${fmtDist(lot.drive.m)}${lot.drive.s ? `<small>${fmtDur(lot.drive.s)}</small>` : ''}`
+        : `直線 ${fmtDist(lot.d)}`}</div>
     </div>
     ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
     <div class="lot-row">${availHtml(LIVE.get(lot.id)?.at ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind} ${perkTag(lot)}</div>
@@ -141,8 +195,18 @@ function render() {
     list.innerHTML = '';
     return;
   }
-  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（直線距離）`);
-  const shown = near.slice(0, S.shown);
+  // 直線最近的一批（多抓 5 個，避免直線稍遠但開車較近的被漏掉）再依開車距離排序
+  const pool = near.slice(0, S.shown + 5);
+  ensureDriving(pool);
+  const useDrive = GOOGLE_KEY && !ROUTE.failed && ROUTE.key === originKey(S.origin);
+  const calcing = useDrive && pool.some(l => ROUTE.pending.has(l.id));
+  if (useDrive) {
+    for (const l of pool) l.drive = ROUTE.map.get(l.id) || null;
+    pool.sort((a, b) => (a.drive ? a.drive.m : 1e9 + a.d) - (b.drive ? b.drive.m : 1e9 + b.d));
+  }
+  const how = !useDrive ? '直線距離' : calcing ? '計算開車距離中…' : '依開車距離排序';
+  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）`);
+  const shown = pool.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
     (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
   const more = $('#btn-more');
