@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '2.0.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -106,7 +106,9 @@ function perkTag(lot) {
   if (lot.kind === 'private') return '';
   if (/^(未收費|免費|不收費)|交通局免費/.test(lot.fee || '')) return '<span class="tag perk-tag">免費停車</span>';
   // 宜蘭公有路外停車場的身障優惠由各場自訂，不一定有
-  if (lot.city === 'yilan') return '<span class="tag perk-tag">♿ 優惠依現場</span>';
+  // 臺南委外經營的、臺北醫院機場學校等其他機關自管的，優惠以現場為準
+  if (lot.city === 'yilan' || (lot.city === 'tainan' && lot.kind === 'outsourced')
+    || (lot.city === 'taipei' && /醫院|航空站|大學|國立|國中|國小|高中|高級中學/.test(lot.name))) return '<span class="tag perk-tag">♿ 優惠依現場</span>';
   return '<span class="tag perk-tag">♿ 身障優惠</span>';
 }
 
@@ -206,7 +208,7 @@ function render() {
   const lots = S.data.lots.filter(l => S.showPrivate || l.kind !== 'private').map(l => ({ ...l, d: distM(S.origin, l) })).sort((a, b) => a.d - b.d);
   const near = lots.filter(l => l.d < 30000);
   if (!near.length) {
-    setStatus(`<b>${esc(S.origin.label)}</b> 附近 30 公里內沒有停車場資料（目前有台中市、宜蘭縣）。`);
+    setStatus(`<b>${esc(S.origin.label)}</b> 附近 30 公里內沒有停車場資料（目前有台中市、臺北市、臺南市、宜蘭縣）。`);
     list.innerHTML = '';
     return;
   }
@@ -313,7 +315,7 @@ async function osmSearch(q) {
   const u = new URL('https://nominatim.openstreetmap.org/search');
   u.search = new URLSearchParams({
     q, format: 'jsonv2', limit: '6', countrycodes: 'tw', 'accept-language': 'zh-TW',
-    viewbox: '120.45,25.05,122.0,23.98', bounded: '1', // 台中＋宜蘭
+    viewbox: '119.9,25.35,122.1,22.8', bounded: '1', // 台灣本島北中南
   });
   const r = await fetch(u);
   if (!r.ok) return [];

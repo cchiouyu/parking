@@ -243,6 +243,10 @@ async function fetchTdx() {
 // ---------- 其他縣市（目前：宜蘭縣），直接用 TDX ----------
 // 和台中不同：沒有另外的收費表，公有/民營看 TDX 的 OperationType，再用名稱判斷委外業者。
 const EXTRA_CITIES = [
+  { code: 'Taipei', city: 'taipei', label: '臺北市', box: [24.95, 25.22, 121.45, 121.67],
+    towns: /(中正區|大同區|中山區|松山區|大安區|萬華區|信義區|士林區|北投區|內湖區|南港區|文山區)/ },
+  { code: 'Tainan', city: 'tainan', label: '臺南市', box: [22.85, 23.42, 120.0, 120.66],
+    towns: /(新營區|鹽水區|白河區|柳營區|後壁區|東山區|麻豆區|下營區|六甲區|官田區|大內區|佳里區|學甲區|西港區|七股區|將軍區|北門區|新化區|善化區|新市區|安定區|山上區|玉井區|楠西區|南化區|左鎮區|仁德區|歸仁區|關廟區|龍崎區|永康區|安南區|安平區|中西區|東區|南區|北區)/ },
   { code: 'YilanCounty', city: 'yilan', label: '宜蘭縣',
     box: [24.3, 25.0, 121.3, 122.0],
     towns: /(宜蘭市|羅東鎮|蘇澳鎮|頭城鎮|礁溪鄉|壯圍鄉|員山鄉|冬山鄉|五結鄉|三星鄉|大同鄉|南澳鄉)/ },
@@ -261,8 +265,11 @@ async function fetchExtraCity(token, c, ov) {
   const cov = ov[c.code] || {};
   const lots = [];
   const push = (id, name, lat, lng, address, fee, kind) => {
-    if (/機車停車場|拖吊|保管場/.test(name) || (cov.exclude || []).includes(name)) return;
+    if (/(?<!汽)機車|大客車|遊覽車|拖吊|保管場/.test(name) || (cov.exclude || []).includes(name)) return;
     const a = av.get(id), car = carOf(a);
+    // 只有機車格的停車場不列入
+    const moto = (a?.Availabilities || []).find(s => s.SpaceType === 2);
+    if (car && !car.NumberOfSpaces && moto?.NumberOfSpaces > 0) return;
     if (cov.private?.includes(name)) kind = 'private';
     else if (cov.outsourced?.includes(name)) kind = 'outsourced';
     else if (cov.public?.includes(name)) kind = 'public';

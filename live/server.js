@@ -1,10 +1,10 @@
-// 即時車位查詢服務：網頁按「更新車位」時呼叫，向交通部 TDX 查路外停車場的最新剩餘車位（台中、宜蘭）
+// 即時車位查詢服務：網頁按「更新車位」時呼叫，向交通部 TDX 查路外停車場的最新剩餘車位（台中、台北、台南、宜蘭）
 // 部署在 Google Cloud Run 台灣機房（asia-east1），TDX 金鑰放在環境變數，不會出現在網頁裡
 //   GET /avail?id=<CarParkID>              → 台中 { id, avail, total, time }
 //   GET /avail?id=tdx:YilanCounty:<ID>     → 其他縣市
 //   GET /health                → ok
 // 為了不頻繁打 TDX：每個縣市整份剩餘車位快取 60 秒，所有人共用
-const CITIES = ['Taichung', 'YilanCounty'];
+const CITIES = ['Taichung', 'Taipei', 'Tainan', 'YilanCounty'];
 import http from 'node:http';
 
 const clean = v => String(v || '').replace(/[\s"']/g, '');
