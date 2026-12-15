@@ -49,3 +49,19 @@ for (const c of cities) {
   for (const p of parks) { const k = p.OperationType; byOp[k] ||= [0, 0]; byOp[k][0]++; if (av.has(p.CarParkID)) byOp[k][1]++; }
   console.log('  各 OperationType（總數／有即時汽車車位）：', JSON.stringify(byOp));
 }
+
+// 小縣市：列出全部停車場與對不上的即時車位，方便人工檢查分類
+if (process.env.DUMP) for (const c of cities) {
+  const fs = await import('node:fs/promises');
+  const parks = recs(JSON.parse(await fs.readFile(`probe/${c}-CarPark.json`, 'utf8')));
+  const avail = recs(JSON.parse(await fs.readFile(`probe/${c}-ParkingAvailability.json`, 'utf8')));
+  const am = new Map(avail.map(a => [a.CarParkID, a]));
+  console.log(`\n----- ${c} 全部停車場 -----`);
+  for (const p of parks) {
+    const a = am.get(p.CarParkID), car = a && (a.Availabilities || []).find(s => s.SpaceType === 1);
+    console.log(`  [${p.CarParkID}] op=${p.OperationType} ${str(p.CarParkName)}｜${str(p.Address)}｜${str(p.Description).slice(0, 60)}｜${car ? `車位 ${car.AvailableSpaces}/${car.NumberOfSpaces}` : '無即時'}`);
+  }
+  const ids = new Set(parks.map(p => p.CarParkID));
+  console.log(`----- ${c} 有即時車位但停車場名單沒有的 -----`);
+  for (const a of avail.filter(a => !ids.has(a.CarParkID))) console.log(`  [${a.CarParkID}] ${str(a.CarParkName)} ${a.TotalSpaces}`);
+}

@@ -6,6 +6,9 @@ on:
       cities:
         description: TDX 縣市代碼（空白分隔）
         default: Taipei Tainan
+      dump:
+        description: 列出全部停車場（填 1）
+        default: ''
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -17,5 +20,6 @@ jobs:
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+          DUMP: ${{ inputs.dump }}
       - uses: actions/upload-artifact@v4
         with: { name: probe, path: probe/, retention-days: 3 }
