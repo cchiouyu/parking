@@ -29,8 +29,15 @@ try:
     if e['name']=='$1': print(e['value'])
 except Exception: pass"
 }
-TDX_ID=$(read_env TDX_CLIENT_ID); TDX_SECRET=$(read_env TDX_CLIENT_SECRET)
+# 可以在指令前直接帶金鑰（手機上不用中途切換 App 複製）：
+#   TDX_ID=金鑰ID TDX_SECRET=金鑰密碼 bash parking/live/deploy.sh
 if [ -n "$TDX_ID" ] && [ -n "$TDX_SECRET" ]; then
+  echo "== 使用指令帶入的 TDX 金鑰"
+  GIVEN=1
+else
+  TDX_ID=$(read_env TDX_CLIENT_ID); TDX_SECRET=$(read_env TDX_CLIENT_SECRET)
+fi
+if [ -z "$GIVEN" ] && [ -n "$TDX_ID" ] && [ -n "$TDX_SECRET" ]; then
   echo
   echo "已經有 TDX 金鑰（Client Id 開頭：${TDX_ID:0:6}…）"
   read -r -p "要重新輸入 TDX 金鑰嗎？輸入 y 後按 Enter 重新輸入，直接按 Enter 沿用：" ANS
