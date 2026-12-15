@@ -16,7 +16,7 @@ a { color: var(--blue); text-decoration: none; }
 
 .safe-top { padding-top: calc(max(env(safe-area-inset-top), 12px) + 14px); }
 .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 16px); }
-.topbar { position: sticky; top: 0; z-index: 10; background: #000; padding-left: 16px; padding-right: 16px; padding-bottom: 8px; }
+.topbar { display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 10; background: #000; padding-left: 16px; padding-right: 16px; padding-bottom: 8px; }
 .topbar h1 { margin: 0; font-size: 30px; font-weight: 700; line-height: 1.25; padding: 6px 0 2px; }
 
 main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
@@ -80,3 +80,4 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .lot.private { border: 1px solid rgba(255, 159, 10, .35); }
 .perk.no { background: var(--card2); color: var(--sub); }
 .perk.no b { color: var(--orange); }
+.topbar .logo { width: 40px; height: 40px; flex: none; border-radius: 50%; }
