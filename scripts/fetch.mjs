@@ -286,7 +286,8 @@ async function main() {
     });
     let hit = 0; const miss = [];
     for (const f of official) {
-      const fn = normName(f.name);
+      let fn = normName(f.name);
+      if (fn.startsWith(f.dist) && fn.length > f.dist.length + 1) fn = fn.slice(f.dist.length); // 和 TDX 名稱一樣去掉開頭的區名
       if (fn.length < 2) continue;
       const same = c => c.dist === f.dist && c.l.kind !== 'private';
       let m = cands.filter(c => same(c) && c.n === fn);
