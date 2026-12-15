@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.4.2';
+const APP_VERSION = '1.4.3';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -240,8 +240,8 @@ $('#ver').textContent = `v${APP_VERSION}`;
 $('#btn-locate').onclick = locate;
 const privBtn = $('#btn-private');
 const syncPriv = () => {
+  // 只切換樣式，不重畫按鈕內容（重畫會讓開關跳動）
   privBtn.classList.toggle('on', S.showPrivate);
-  privBtn.innerHTML = '<span class="sw"></span>列出民營停車場';
   privBtn.setAttribute('aria-pressed', S.showPrivate ? 'true' : 'false');
 };
 syncPriv();
