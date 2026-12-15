@@ -83,14 +83,16 @@ function twd97ToWgs84(x, y) {
   const lon = lon0 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * e2 + 24 * T1 * T1) * D ** 5 / 120) / Math.cos(fp);
   return [lat * 180 / Math.PI, lon * 180 / Math.PI];
 }
-function fixCoord(lat, lng) {
+// box：[最南緯度, 最北緯度, 最西經度, 最東經度]，預設臺中市範圍
+const TAICHUNG_BOX = [23.9, 24.5, 120.4, 121.5];
+function fixCoord(lat, lng, box = TAICHUNG_BOX) {
   if (lat === null || lng === null) return null;
   if (lat > 1000 || lng > 1000) { // TWD97 公尺座標
     const [x, y] = lat > lng ? [lng, lat] : [lat, lng];
     [lat, lng] = twd97ToWgs84(x, y);
   } else if (lat > lng) [lat, lng] = [lng, lat]; // 經緯度對調
-  // 臺中市範圍檢查
-  if (lat < 23.9 || lat > 24.5 || lng < 120.4 || lng > 121.5) return null;
+  // 縣市範圍檢查
+  if (lat < box[0] || lat > box[1] || lng < box[2] || lng > box[3]) return null;
   return [+lat.toFixed(6), +lng.toFixed(6)];
 }
 const dist = (a, b) => {
@@ -242,6 +244,7 @@ async function fetchTdx() {
 // 和台中不同：沒有另外的收費表，公有/民營看 TDX 的 OperationType，再用名稱判斷委外業者。
 const EXTRA_CITIES = [
   { code: 'YilanCounty', city: 'yilan', label: '宜蘭縣',
+    box: [24.3, 25.0, 121.3, 122.0],
     towns: /(宜蘭市|羅東鎮|蘇澳鎮|頭城鎮|礁溪鄉|壯圍鄉|員山鄉|冬山鄉|五結鄉|三星鄉|大同鄉|南澳鄉)/ },
 ];
 const OPERATOR_BRAND = /TIMES|Times|嘟嘟房|台灣聯通|城市車旅|CITY PARKING|俥亭|博客|管得寬|有限公司|企業社|股份/;
@@ -273,9 +276,9 @@ async function fetchExtraCity(token, c, ov) {
   };
   for (const p of parks) {
     const pos = p.CarParkPosition || {};
-    const coord = fixCoord(num(pos.PositionLat), num(pos.PositionLon));
-    if (!coord) continue;
+    const coord = fixCoord(num(pos.PositionLat), num(pos.PositionLon), c.box);
     const name = String(str(p.CarParkName)).trim();
+    if (!coord) { log(`  ${c.label} 座標不對，略過：${name} ${pos.PositionLat},${pos.PositionLon}`); continue; }
     const op = Number(p.OperationType);
     // OperationType 1 公營：名稱是業者品牌的，多半是公有土地委外經營
     const kind = op === 3 ? 'private' : op === 2 || OPERATOR_BRAND.test(name) ? 'outsourced' : 'public';
