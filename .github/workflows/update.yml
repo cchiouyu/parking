@@ -30,12 +30,14 @@ jobs:
         run: |
           mkdir -p site/data
           cp index.html app.js config.js style.css version.json manifest.webmanifest *.png site/
-      - name: 寫入 Google 地點搜尋金鑰
+      - name: 寫入 Google 地點搜尋金鑰與即時車位服務網址
         env:
           # Google Maps Platform 金鑰（請在 Google Cloud 限制只能由本網站、只能用 Places API (New)）；沒設定就用 OpenStreetMap
           GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
+          # 即時車位查詢服務網址（live/deploy.sh 部署後印出）；沒設定就不顯示「更新車位」按鈕
+          LIVE_URL: ${{ secrets.LIVE_URL }}
         run: |
-          node -e "require('fs').writeFileSync('site/config.js', 'window.APP_CONFIG = ' + JSON.stringify({ googleMapsKey: process.env.GOOGLE_MAPS_KEY || '' }) + ';\n')"
+          node -e "require('fs').writeFileSync('site/config.js', 'window.APP_CONFIG = ' + JSON.stringify({ googleMapsKey: process.env.GOOGLE_MAPS_KEY || '', liveUrl: process.env.LIVE_URL || '' }) + ';\n')"
       - name: 抓取停車場與剩餘車位
         id: fetch
         continue-on-error: true

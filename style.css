@@ -95,3 +95,8 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .perk.no b { color: var(--orange); }
 .topbar .logo { width: 40px; height: 40px; flex: none; border-radius: 50%; }
 .stale { font-size: 12px; color: #6e6e73; margin-top: 2px; }
+.live-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+.refresh { display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border-radius: 16px; background: var(--card2); color: var(--blue); font-size: 14px; font-weight: 600; }
+.refresh:disabled { opacity: .5; }
+.live-note { font-size: 13px; color: var(--sub); }
+.live-note .err { color: var(--red); }

@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.4.3';
+const APP_VERSION = '1.5.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,6 +51,37 @@ function perkText(lot) {
   return `♿ <b>貼識別證：每日前 4 小時免費</b><br>${plate}`;
 }
 
+// ---------- 即時更新單一停車場車位（台灣機房的 parking-live 服務，見 live/） ----------
+const LIVE_URL = ((window.APP_CONFIG && window.APP_CONFIG.liveUrl) || '').replace(/\/$/, '');
+const LIVE = new Map(); // id → { avail, total, time, at, busy, err }
+const hhmmOf = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+function refreshHtml(lot) {
+  if (!LIVE_URL || !String(lot.id).startsWith('tdx:')) return '';
+  const st = LIVE.get(lot.id) || {};
+  const note = st.busy ? '更新中…' : st.err ? `<span class="err">${esc(st.err)}</span>`
+    : st.at ? `已更新（${st.time ? hhmmOf(new Date(st.time)) + ' 的資料' : hhmmOf(st.at)}）` : '';
+  return `<button class="refresh" data-refresh="${esc(lot.id)}" ${st.busy ? 'disabled' : ''}>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
+      更新車位</button>${note ? `<span class="live-note">${note}</span>` : ''}`;
+}
+
+async function refreshLot(id) {
+  const st = { ...(LIVE.get(id) || {}), busy: true, err: '' };
+  LIVE.set(id, st); render();
+  try {
+    const r = await fetch(`${LIVE_URL}/avail?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) { LIVE.set(id, { ...st, busy: false, err: '這個停車場沒有提供即時車位' }); render(); return; }
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    LIVE.set(id, { avail: j.avail, total: j.total, time: j.time, at: new Date() });
+  } catch (e) {
+    LIVE.set(id, { ...st, busy: false, err: '更新失敗，請稍後再試' });
+    console.warn(e);
+  }
+  render();
+}
+
 function availHtml(lot) {
   if (lot.avail === null || lot.avail === undefined || lot.avail < 0) return '<span class="avail na">剩餘車位：無即時資料</span>';
   const cls = lot.avail === 0 ? 'full' : (lot.avail <= 5 || (lot.total && lot.avail / lot.total < 0.1)) ? 'low' : 'ok';
@@ -79,7 +110,8 @@ function lotCard(lot) {
       <div class="lot-dist">${fmtDist(lot.d)}</div>
     </div>
     ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
-    <div class="lot-row">${availHtml(lot)} ${kind}</div>
+    <div class="lot-row">${availHtml(LIVE.get(lot.id)?.at ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind}</div>
+    ${refreshHtml(lot) ? `<div class="live-row">${refreshHtml(lot)}</div>` : ''}
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
     ${lot.fee && !lot.feeFixed ? `<div class="stale">${lot.feeSource === 'official' ? '收費依停車管理處收費表，以現場公告為準' : '收費資料可能非最新，以現場公告為準'}</div>` : ''}
@@ -265,7 +297,7 @@ clearBtn.onclick = () => {
   destInput.focus();
 };
 $('#dest-form').onsubmit = e => { e.preventDefault(); $('#dest').blur(); searchDest($('#dest').value); };
-$('#list').onclick = e => { const sh = e.target.closest('[data-share]'); if (sh) { shareLot(sh.dataset.share); return; } const f = e.target.closest('[data-act="expand"]'); if (f) f.classList.toggle('clamp'); };
+$('#list').onclick = e => { const rf = e.target.closest('[data-refresh]'); if (rf) { refreshLot(rf.dataset.refresh); return; } const sh = e.target.closest('[data-share]'); if (sh) { shareLot(sh.dataset.share); return; } const f = e.target.closest('[data-act="expand"]'); if (f) f.classList.toggle('clamp'); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   checkNewVersion();

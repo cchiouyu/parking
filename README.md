@@ -35,10 +35,19 @@ Google 金鑰放在 GitHub secret `GOOGLE_MAPS_KEY`，發布時由 Actions 寫�
 - 應用程式限制：網站，只允許 `https://cchiouyu.github.io/*`
 - API 限制：只允許 Places API (New)
 
+## 即時更新車位
+
+GitHub 排程實際上約 1～2 小時才跑一次，列表上的剩餘車位可能不是最新的。每張卡片的「更新車位」按鈕會即時查詢：
+
+- `live/`：小服務，部署在 Google Cloud Run 台灣機房（asia-east1，服務名稱 `parking-live`），持有 TDX 金鑰，向 TDX 查臺中剩餘車位（整份快取 60 秒，所有人共用），只允許 `https://cchiouyu.github.io` 的網頁呼叫
+- 部署：在 Google Cloud Shell 執行 `git clone https://github.com/cchiouyu/parking && bash parking/live/deploy.sh`，依提示貼上 TDX 金鑰，最後把印出的網址存成 GitHub secret `LIVE_URL`
+- 沒設定 `LIVE_URL` 時網頁不顯示這個按鈕
+
 ## 檔案
 
 - `index.html`、`app.js`、`style.css`：網頁
-- `config.js`：Google 金鑰（發布時寫入）
+- `config.js`：Google 金鑰、即時車位服務網址（發布時寫入）
+- `live/`：即時車位查詢服務（Cloud Run）
 - `scripts/fetch.mjs`：抓資料、整理格式
 - `data/overrides.json`：手動指定停車場類別
 - `.github/workflows/update.yml`：排程抓資料＋發布 Pages
