@@ -59,6 +59,14 @@ jobs:
             # 網頁照常發布，頁面會顯示「資料讀取失敗」
             echo "::error::抓取失敗，也沒有舊資料可沿用；請設定 TDX 金鑰或代抓服務（見 README）"
           fi
+      - name: 檢查即時車位服務
+        if: env.LIVE_URL != ''
+        continue-on-error: true
+        env:
+          LIVE_URL: ${{ secrets.LIVE_URL }}
+        run: |
+          echo "health: $(curl -s -m 20 "$LIVE_URL/health")"
+          curl -s -m 30 -i -H 'Origin: https://cchiouyu.github.io' "$LIVE_URL/avail?id=01P0C0001E" | grep -iE '^HTTP|access-control-allow-origin|^\{' || echo "查詢失敗"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
