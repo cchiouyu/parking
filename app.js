@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -329,7 +329,12 @@ async function checkNewVersion() {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
     const { version } = await r.json();
     if (version && newerThan(version, APP_VERSION)) {
-      $('#ver').innerHTML = `v${APP_VERSION} · <button class="linkbtn" onclick="location.reload()">有新版 v${esc(version)}，點此更新</button>`;
+      // 網址加上版本號，避開手機快取的舊 index.html；同一版只自動跳一次，避免重複重新整理
+      const url = location.pathname + '?v=' + encodeURIComponent(version);
+      $('#ver').innerHTML = `v${APP_VERSION} · <a class="linkbtn" href="${url}">有新版 v${esc(version)}，點此更新</a>`;
+      let tried = '';
+      try { tried = sessionStorage.getItem('upd'); sessionStorage.setItem('upd', version); } catch {}
+      if (tried !== version) location.replace(url);
     }
   } catch {}
 }
