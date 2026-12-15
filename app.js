@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,7 +70,9 @@ function lotCard(lot) {
   const nav = navLinks(lot);
   const kind = lot.kind === 'outsourced' ? '<span class="tag out">公有委外</span>' : lot.kind === 'public' ? '<span class="tag">公有</span>'
     : lot.kind === 'private' ? '<span class="tag priv">民營</span>' : '';
-  const fee = lot.fee ? `收費：${esc(lot.fee)}` : '收費：依現場公告（資料未提供）';
+  const fee = lot.fee
+    ? `收費：${esc(lot.fee)}${lot.feeFixed ? '（已依現場更正）' : ''}`
+    : '收費：依現場公告（資料未提供）';
   return `<article class="lot${lot.kind === 'private' ? ' private' : ''}">
     <div class="lot-head">
       <div class="lot-name">${esc(lot.name)}</div>
@@ -80,6 +82,7 @@ function lotCard(lot) {
     <div class="lot-row">${availHtml(lot)} ${kind}</div>
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
+    ${lot.fee && !lot.feeFixed ? '<div class="stale">收費資料可能非最新，以現場公告為準</div>' : ''}
     <div class="perk${lot.kind === 'private' ? ' no' : ''}">${perkText(lot)}</div>
     <div class="actions">
       <a class="nav" href="${nav.google}" target="_blank" rel="noopener">

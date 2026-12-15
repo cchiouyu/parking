@@ -81,3 +81,4 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .perk.no { background: var(--card2); color: var(--sub); }
 .perk.no b { color: var(--orange); }
 .topbar .logo { width: 40px; height: 40px; flex: none; border-radius: 50%; }
+.stale { font-size: 12px; color: #6e6e73; margin-top: 2px; }

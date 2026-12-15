@@ -1,6 +1,9 @@
 {
-  "_說明": "手動修正停車場類別：填停車場 ID 或名稱中的關鍵字。private＝純民營（不列入）、outsourced＝公有委外、public＝公有公營",
+  "_說明": "手動修正。private／outsourced／public：填停車場 ID 或名稱中的關鍵字，修正類別（private＝民營、outsourced＝公有委外、public＝公有公營）。fees：名稱關鍵字 → 現場實際收費，取代 TDX 的舊收費說明（關鍵字要夠明確，只對到一個停車場）",
   "private": [],
   "outsourced": [],
-  "public": []
+  "public": [],
+  "fees": {
+    "柳川地下": "汽車 15 元/半小時"
+  }
 }

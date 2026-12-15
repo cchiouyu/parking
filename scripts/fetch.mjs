@@ -267,6 +267,13 @@ async function main() {
 
   const out = [];
   const seen = new Set();
+  // 收費手動修正（TDX 收費說明常沒跟著調漲更新）
+  const feeHits = {};
+  for (const [k, fee] of Object.entries(ov.fees || {})) {
+    for (const l of lots) if (l.id === k || l.name.includes(k)) { l.fee = fee; l.feeFixed = true; (feeHits[k] ||= []).push(l.name); }
+  }
+  for (const k of Object.keys(ov.fees || {})) log(`收費修正「${k}」對到：${(feeHits[k] || ['（沒有）']).join('、')}`);
+
   for (const l of lots) {
     const kind = classify(l, ov);
     // 民營也輸出（kind=private），網頁預設隱藏，可切換顯示
@@ -283,6 +290,7 @@ async function main() {
       fee: l.fee || null, address: l.address || null,
       kind, // public | outsourced | private | unknown
       progressive: /累進/.test(l.fee || ''),
+      feeFixed: !!l.feeFixed,
     });
   }
   log(`輸出 ${out.length} 筆（其中民營 ${out.filter(l => l.kind === 'private').length} 筆）`);
