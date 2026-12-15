@@ -1,6 +1,6 @@
 {
-  "name": "台中公有停車",
-  "short_name": "台中公有停車",
+  "name": "公有停車場",
+  "short_name": "公有停車場",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -18,5 +18,5 @@
       "type": "image/png"
     }
   ],
-  "description": "一鍵找到附近的台中公有停車場：剩餘車位、收費、身障優惠，一鍵導航"
+  "description": "一鍵找到附近的公有停車場（台中、宜蘭）：剩餘車位、收費、身障優惠，一鍵導航"
 }
