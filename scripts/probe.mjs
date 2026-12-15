@@ -65,3 +65,24 @@ if (process.env.DUMP) for (const c of cities) {
   console.log(`----- ${c} 有即時車位但停車場名單沒有的 -----`);
   for (const a of avail.filter(a => !ids.has(a.CarParkID))) console.log(`  [${a.CarParkID}] ${str(a.CarParkName)} ${a.TotalSpaces}`);
 }
+
+// 對不上的即時車位：用 Google 地點搜尋找座標（只印出來，人工確認後再寫進 data/extra-lots.json）
+if (process.env.GEOCODE && process.env.GOOGLE_MAPS_KEY) for (const c of cities) {
+  const fs = await import('node:fs/promises');
+  const parks = recs(JSON.parse(await fs.readFile(`probe/${c}-CarPark.json`, 'utf8')));
+  const avail = recs(JSON.parse(await fs.readFile(`probe/${c}-ParkingAvailability.json`, 'utf8')));
+  const ids = new Set(parks.map(p => p.CarParkID));
+  const prefix = process.env.GEOCODE;
+  console.log(`\n----- ${c} 地點搜尋 -----`);
+  for (const a of avail.filter(a => !ids.has(a.CarParkID))) {
+    const name = str(a.CarParkName);
+    const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GOOGLE_MAPS_KEY, 'x-goog-fieldmask': 'places.displayName,places.formattedAddress,places.location', referer: 'https://cchiouyu.github.io/parking/' },
+      body: JSON.stringify({ textQuery: `${prefix} ${name}`, languageCode: 'zh-TW', regionCode: 'TW', pageSize: 2 }),
+    });
+    const j = await r.json();
+    const ps = (j.places || []).map(p => `${p.displayName?.text}｜${p.formattedAddress}｜${p.location?.latitude?.toFixed(6)},${p.location?.longitude?.toFixed(6)}`);
+    console.log(`  [${a.CarParkID}] ${name} → ${r.status} ${ps.join(' ／ ') || '(無)'}`);
+  }
+}
