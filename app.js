@@ -1,6 +1,6 @@
 // 台中身障停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,7 +10,7 @@ const S = {
   data: null,   // { updated, source, lots: [...] }
   origin: null, // { lat, lng, label }
   shown: PAGE,
-  showPrivate: localStorage.getItem('showPrivate') === '1', // 是否列出民營停車場
+  showPrivate: false, // 是否列出民營停車場：每次打開都預設不列出，按了才列出
 };
 
 // ---------- 資料 ----------
@@ -239,7 +239,6 @@ const syncPriv = () => { privBtn.classList.toggle('on', S.showPrivate); privBtn.
 syncPriv();
 privBtn.onclick = () => {
   S.showPrivate = !S.showPrivate;
-  localStorage.setItem('showPrivate', S.showPrivate ? '1' : '0');
   syncPriv(); S.shown = PAGE; render();
 };
 $('#dest-form').onsubmit = e => { e.preventDefault(); $('#dest').blur(); searchDest($('#dest').value); };
