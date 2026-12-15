@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.8.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,19 +43,20 @@ const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 10
 
 // ---------- 開車／步行距離（Google Routes API：Compute Route Matrix） ----------
 // 先用直線距離挑出最近的一批，再向 Google 算路線距離與時間，依路線距離重新排序。
-// 用「目前位置」→ 算從你這裡開車到停車場；搜尋目的地 → 算從停車場走路到目的地。
-// 同一個起點算過的就記住，不重複計算（每月前 10,000 個「起點→停車場」免費）。
-const ROUTE = { key: '', map: new Map(), pending: new Set(), failed: false };
-const routeMode = o => o && o.label === '目前位置' ? 'DRIVE' : 'WALK';
-const originKey = o => o ? `${routeMode(o)}:${o.lat.toFixed(5)},${o.lng.toFixed(5)}` : '';
+// 用「目前位置」→ 算從你這裡開車到停車場，依開車距離排序。
+// 搜尋目的地 → 算從停車場走路到目的地（依此排序），有你的位置時另外算從你這裡開車到停車場。
+// 同一個點算過的就記住，不重複計算（每月前 10,000 個「起點→停車場」免費）。
+const ROUTE = { DRIVE: { key: '', map: new Map(), pending: new Set() }, WALK: { key: '', map: new Map(), pending: new Set() }, failed: false };
+const isMe = o => o && o.label === '目前位置';
+const ptKey = o => o ? `${o.lat.toFixed(5)},${o.lng.toFixed(5)}` : '';
 const MODE_TXT = { DRIVE: '開車', WALK: '步行' };
 
-async function computeRoutes(origin, lots, mode) {
+async function computeRoutes(anchor, lots, mode) {
   const pt = p => ({ waypoint: { location: { latLng: { latitude: p.lat, longitude: p.lng } } } });
   // 開車：你 → 各停車場；步行：各停車場 → 目的地
   const body = mode === 'DRIVE'
-    ? { origins: [pt(origin)], destinations: lots.map(pt), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }
-    : { origins: lots.map(pt), destinations: [pt(origin)], travelMode: 'WALK' };
+    ? { origins: [pt(anchor)], destinations: lots.map(pt), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }
+    : { origins: lots.map(pt), destinations: [pt(anchor)], travelMode: 'WALK' };
   const r = await fetch('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
     method: 'POST',
     headers: {
@@ -69,30 +70,31 @@ async function computeRoutes(origin, lots, mode) {
   return r.json();
 }
 
-function ensureRoutes(pool) {
-  if (!GOOGLE_KEY || ROUTE.failed) return;
-  const key = originKey(S.origin);
-  if (ROUTE.key !== key) { ROUTE.key = key; ROUTE.map = new Map(); ROUTE.pending = new Set(); }
-  const need = pool.filter(l => !ROUTE.map.has(l.id) && !ROUTE.pending.has(l.id));
-  if (!need.length) return;
-  need.forEach(l => ROUTE.pending.add(l.id));
-  const origin = S.origin, mode = routeMode(origin);
-  computeRoutes(origin, need, mode).then(rows => {
-    if (ROUTE.key !== key) return; // 起點已經換了
+// 回傳這個模式的快取是否對應目前的點（可以拿來用）
+function ensureRoutes(mode, anchor, pool) {
+  if (!GOOGLE_KEY || ROUTE.failed || !anchor) return false;
+  const C = ROUTE[mode], key = ptKey(anchor);
+  if (C.key !== key) { C.key = key; C.map = new Map(); C.pending = new Set(); }
+  const need = pool.filter(l => !C.map.has(l.id) && !C.pending.has(l.id));
+  if (!need.length) return true;
+  need.forEach(l => C.pending.add(l.id));
+  computeRoutes(anchor, need, mode).then(rows => {
+    if (C.key !== key) return; // 點已經換了
     for (const row of rows || []) {
       const l = need[mode === 'DRIVE' ? row.destinationIndex : row.originIndex];
       if (!l) continue;
-      ROUTE.map.set(l.id, row.condition === 'ROUTE_EXISTS' && row.distanceMeters != null
-        ? { m: row.distanceMeters, s: parseInt(row.duration, 10) || null, mode } : null);
+      C.map.set(l.id, row.condition === 'ROUTE_EXISTS' && row.distanceMeters != null
+        ? { m: row.distanceMeters, s: parseInt(row.duration, 10) || null } : null);
     }
-    need.forEach(l => { ROUTE.pending.delete(l.id); if (!ROUTE.map.has(l.id)) ROUTE.map.set(l.id, null); });
+    need.forEach(l => { C.pending.delete(l.id); if (!C.map.has(l.id)) C.map.set(l.id, null); });
     render();
   }).catch(e => {
     console.warn(e);
     ROUTE.failed = true; // 失敗就改回直線距離，不一直重試
-    need.forEach(l => ROUTE.pending.delete(l.id));
+    need.forEach(l => C.pending.delete(l.id));
     render();
   });
+  return true;
 }
 const fmtDur = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} 分` : `${Math.floor(s / 3600)} 小時 ${Math.round((s % 3600) / 60)} 分`;
 
@@ -152,6 +154,14 @@ function navLinks(lot) {
   };
 }
 
+// 右上角距離：主要的那個（排序依據）放大，另一個小字放下面
+function distHtml(lot) {
+  const one = (mode, r) => `${MODE_TXT[mode]} ${fmtDist(r.m)}${r.s ? ` · ${fmtDur(r.s)}` : ''}`;
+  const main = lot.walk ? one('WALK', lot.walk) : lot.drive ? one('DRIVE', lot.drive) : `直線 ${fmtDist(lot.d)}`;
+  const sub = lot.walk && lot.drive ? `<small>${one('DRIVE', lot.drive)}</small>` : '';
+  return main + sub;
+}
+
 function lotCard(lot) {
   const nav = navLinks(lot);
   const kind = lot.kind === 'outsourced' ? '<span class="tag out">公有委外</span>' : lot.kind === 'public' ? '<span class="tag">公有</span>'
@@ -162,9 +172,7 @@ function lotCard(lot) {
   return `<article class="lot${lot.kind === 'private' ? ' private' : ''}">
     <div class="lot-head">
       <div class="lot-name">${esc(lot.name)}</div>
-      <div class="lot-dist">${lot.drive
-        ? `${MODE_TXT[lot.drive.mode]} ${fmtDist(lot.drive.m)}${lot.drive.s ? `<small>${fmtDur(lot.drive.s)}</small>` : ''}`
-        : `直線 ${fmtDist(lot.d)}`}</div>
+      <div class="lot-dist">${distHtml(lot)}</div>
     </div>
     ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
     <div class="lot-row">${availHtml(LIVE.get(lot.id)?.at ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind} ${perkTag(lot)}</div>
@@ -200,15 +208,22 @@ function render() {
   }
   // 直線最近的一批（多抓 5 個，避免直線稍遠但路線較近的被漏掉）再依開車／步行距離排序
   const pool = near.slice(0, S.shown + 5);
-  ensureRoutes(pool);
-  const useDrive = GOOGLE_KEY && !ROUTE.failed && ROUTE.key === originKey(S.origin);
-  const calcing = useDrive && pool.some(l => ROUTE.pending.has(l.id));
-  if (useDrive) {
-    for (const l of pool) l.drive = ROUTE.map.get(l.id) || null;
-    pool.sort((a, b) => (a.drive ? a.drive.m : 1e9 + a.d) - (b.drive ? b.drive.m : 1e9 + b.d));
+  const primary = isMe(S.origin) ? 'DRIVE' : 'WALK';
+  const okMain = ensureRoutes(primary, S.origin, pool);
+  // 搜尋目的地時，如果知道你的位置，另外算從你這裡開車過去多遠（只顯示，不影響排序）
+  const meAnchor = !isMe(S.origin) && S.me && distM(S.me, S.origin) > 300 ? S.me : null;
+  const okDrive = !isMe(S.origin) && ensureRoutes('DRIVE', meAnchor, pool);
+  const useRoute = okMain && !ROUTE.failed;
+  const calcing = useRoute && pool.some(l => ROUTE[primary].pending.has(l.id));
+  for (const l of pool) {
+    if (useRoute) l[primary === 'DRIVE' ? 'drive' : 'walk'] = ROUTE[primary].map.get(l.id) || null;
+    if (okDrive && !ROUTE.failed) l.drive = ROUTE.DRIVE.map.get(l.id) || null;
   }
-  const mt = MODE_TXT[routeMode(S.origin)];
-  const how = !useDrive ? '直線距離' : calcing ? `計算${mt}距離中…` : routeMode(S.origin) === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
+  if (useRoute) {
+    const k = primary === 'DRIVE' ? 'drive' : 'walk';
+    pool.sort((a, b) => (a[k] ? a[k].m : 1e9 + a.d) - (b[k] ? b[k].m : 1e9 + b.d));
+  }
+  const how = !useRoute ? '直線距離' : calcing ? `計算${MODE_TXT[primary]}距離中…` : primary === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
   setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）`);
   const shown = pool.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
@@ -223,6 +238,7 @@ function setOrigin(o) {
   try { localStorage.setItem('origin', JSON.stringify(o)); } catch {}
   $('#cands').hidden = true;
   render();
+  if (!isMe(o)) findMe();
   if (typeof syncClear === 'function') syncClear();
   window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
@@ -241,11 +257,20 @@ async function shareLot(id) {
 }
 
 // ---------- 定位 ----------
+// 搜尋目的地時悄悄取得你的位置，用來算「從你這裡開車過去多遠」；沒權限就算了
+function findMe() {
+  if (!navigator.geolocation || !GOOGLE_KEY) return;
+  navigator.geolocation.getCurrentPosition(
+    p => { S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; render(); },
+    () => {},
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
+  );
+}
 function locate() {
   if (!navigator.geolocation) { setStatus('<span class="err">這個瀏覽器不支援定位，請改輸入目的地。</span>'); return; }
   setStatus('定位中…');
   navigator.geolocation.getCurrentPosition(
-    p => setOrigin({ lat: p.coords.latitude, lng: p.coords.longitude, label: '目前位置' }),
+    p => { S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; setOrigin({ ...S.me, label: '目前位置' }); },
     e => setStatus(`<span class="err">${e.code === 1 ? '沒有定位權限：請到「設定 → 隱私權 → 定位服務」允許 Safari 使用位置，或改輸入目的地。' : '定位失敗，請再試一次或改輸入目的地。'}</span>`),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
   );
@@ -378,6 +403,7 @@ document.addEventListener('visibilitychange', () => {
 
 (async () => {
   try { S.origin = JSON.parse(localStorage.getItem('origin')); } catch {}
+  if (S.origin && !isMe(S.origin)) findMe();
   syncClear();
   setStatus('讀取停車場資料…');
   try {
