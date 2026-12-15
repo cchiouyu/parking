@@ -20,7 +20,9 @@
 2. 同一份檔案經 movie 專案的台灣機房代抓服務（secrets `RELAY_URL`、`RELAY_TOKEN`；代抓服務的 `ALLOW_HOSTS` 要加上 `newdatacenter.taichung.gov.tw`）
 3. 交通部 TDX 停車場 API（secrets `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`，到 https://tdx.transportdata.tw 免費申請）
 
-有 TDX 金鑰時，也會用 TDX 的停車場基本資料補上收費說明、地址與公有／民營。全部失敗時沿用線上上一版資料。金鑰只放在 GitHub secrets，不寫在程式碼裡。
+有 TDX 金鑰時，也會用 TDX 的停車場基本資料補上收費說明、地址與公有／民營。
+
+收費：TDX 的收費說明常沒跟著調漲更新，所以另外讀臺中市停車管理處「停車相關資訊」頁的兩份收費表（委外經營廠商一覽表、公有自營路外場，`scripts/fees.mjs`），依行政區＋場名對到停車場。抓不到時用 repo 裡的快照 `data/official-fees.json`。優先順序：`data/overrides.json` 的手動更正 ＞ 停車管理處收費表 ＞ TDX。全部失敗時沿用線上上一版資料。金鑰只放在 GitHub secrets，不寫在程式碼裡。
 
 公有／委外／民營的判斷：TDX 經營型態欄位與名稱關鍵字；判斷錯的可以在 `data/overrides.json` 手動修正；TDX 收費說明過時的，也可以在同一個檔案的 `fees` 填現場實際收費。民營停車場也會輸出，網頁每次打開都預設隱藏，按「也列出民營停車場」才顯示（不套用公有停車場的身障優惠）。
 

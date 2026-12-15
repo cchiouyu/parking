@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.4.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -82,7 +82,7 @@ function lotCard(lot) {
     <div class="lot-row">${availHtml(lot)} ${kind}</div>
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
-    ${lot.fee && !lot.feeFixed ? '<div class="stale">收費資料可能非最新，以現場公告為準</div>' : ''}
+    ${lot.fee && !lot.feeFixed ? `<div class="stale">${lot.feeSource === 'official' ? '收費依停車管理處收費表，以現場公告為準' : '收費資料可能非最新，以現場公告為準'}</div>` : ''}
     <div class="perk${lot.kind === 'private' ? ' no' : ''}">${perkText(lot)}</div>
     <div class="actions">
       <a class="nav" href="${nav.google}" target="_blank" rel="noopener">

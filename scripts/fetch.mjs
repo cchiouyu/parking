@@ -8,6 +8,7 @@
 // 有 TDX 金鑰時，另外用 TDX 的停車場基本資料補上收費說明、公有/民營。
 // 金鑰只放在 GitHub secrets，不寫在程式裡。
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { fetchOfficialFees, normName, normDist } from './fees.mjs';
 
 const OUT_DIR = process.argv[2] || 'site/data';
 const DATASET_ID = '83931';
@@ -267,10 +268,39 @@ async function main() {
 
   const out = [];
   const seen = new Set();
+  for (const l of lots) l.kind = classify(l, ov);
+  // 停車管理處收費表（比 TDX 收費說明新）：抓不到時用 repo 裡的快照 data/official-fees.json
+  let official = null, officialFrom = '';
+  try { official = await fetchOfficialFees(); officialFrom = '即時'; }
+  catch (e) { log('停車管理處收費表抓取失敗：', e.message); }
+  if (!official?.length) {
+    try { const snap = JSON.parse(await readFile('data/official-fees.json', 'utf8')); official = snap.fees; officialFrom = `快照 ${snap.updated}`; } catch {}
+  }
+  if (official?.length) {
+    const cands = lots.map(l => {
+      const parts = l.name.split('-');
+      return { l, dist: normDist(parts.length >= 3 ? parts[0] : ''), n: normName(parts.length >= 3 ? parts.slice(2).join('-') : l.name) };
+    });
+    let hit = 0; const miss = [];
+    for (const f of official) {
+      const fn = normName(f.name);
+      if (fn.length < 2) continue;
+      const same = c => c.dist === f.dist && c.l.kind !== 'private';
+      let m = cands.filter(c => same(c) && c.n === fn);
+      if (!m.length) m = cands.filter(c => same(c) && (c.n.startsWith(fn) || fn.startsWith(c.n)) && c.n.length >= 2);
+      if (m.length !== 1) { miss.push(`${f.dist}${f.name}${m.length > 1 ? `（${m.length} 個同名）` : ''}`); continue; }
+      const l = m[0].l;
+      l.fee = /^\d/.test(f.fee) ? `汽車 ${f.fee}` : f.fee;
+      l.feeSource = 'official';
+      hit++;
+    }
+    log(`停車管理處收費表（${officialFrom}）：${official.length} 筆，對到 ${hit} 個停車場；沒對到 ${miss.length} 筆：${miss.slice(0, 40).join('、')}`);
+  }
+
   // 收費手動修正（TDX 收費說明常沒跟著調漲更新）
   const feeHits = {};
   for (const [k, fee] of Object.entries(ov.fees || {})) {
-    for (const l of lots) if (l.id === k || l.name.includes(k)) { l.fee = fee; l.feeFixed = true; (feeHits[k] ||= []).push(l.name); }
+    for (const l of lots) if (l.id === k || l.name.includes(k)) { l.fee = fee; l.feeFixed = true; l.feeSource = 'manual'; (feeHits[k] ||= []).push(l.name); }
   }
   for (const k of Object.keys(ov.fees || {})) log(`收費修正「${k}」對到：${(feeHits[k] || ['（沒有）']).join('、')}`);
 
@@ -291,6 +321,7 @@ async function main() {
       kind, // public | outsourced | private | unknown
       progressive: /累進/.test(l.fee || ''),
       feeFixed: !!l.feeFixed,
+      feeSource: l.feeSource || (l.fee ? 'tdx' : null), // manual | official | tdx
     });
   }
   log(`輸出 ${out.length} 筆（其中民營 ${out.filter(l => l.kind === 'private').length} 筆）`);
