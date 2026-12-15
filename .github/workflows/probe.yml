@@ -1,0 +1,21 @@
+# 手動執行的一次性檢查：抓其他縣市的停車場資料供評估，不部署網站
+name: probe-cities
+on:
+  workflow_dispatch:
+    inputs:
+      cities:
+        description: TDX 縣市代碼（空白分隔）
+        default: Taipei Tainan
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node scripts/probe.mjs ${{ inputs.cities }}
+        env:
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+      - uses: actions/upload-artifact@v4
+        with: { name: probe, path: probe/, retention-days: 3 }
