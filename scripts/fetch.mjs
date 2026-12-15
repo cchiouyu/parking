@@ -270,6 +270,8 @@ async function fetchExtraCity(token, c, ov) {
     // 只有機車格的停車場不列入
     const moto = (a?.Availabilities || []).find(s => s.SpaceType === 2);
     if (car && !car.NumberOfSpaces && moto?.NumberOfSpaces > 0) return;
+    // 收費說明只有機車、沒有汽車的，也是機車停車場
+    if (fee && /機車/.test(fee) && !/小型車|汽車|小客車|大型重型機車/.test(fee) && !car?.NumberOfSpaces) return;
     if (cov.private?.includes(name)) kind = 'private';
     else if (cov.outsourced?.includes(name)) kind = 'outsourced';
     else if (cov.public?.includes(name)) kind = 'public';
