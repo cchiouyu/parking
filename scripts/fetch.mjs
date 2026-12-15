@@ -269,7 +269,7 @@ async function main() {
   const seen = new Set();
   for (const l of lots) {
     const kind = classify(l, ov);
-    if (kind === 'private') continue; // 純民營停車場不列入
+    // 民營也輸出（kind=private），網頁預設隱藏，可切換顯示
     const key = l.id + '|' + l.name;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -281,11 +281,11 @@ async function main() {
       area: parts.length >= 3 ? `${parts[0]} · ${parts[1]}` : null, lat: l.lat, lng: l.lng,
       avail: l.avail, total: l.total,
       fee: l.fee || null, address: l.address || null,
-      kind, // public | outsourced | unknown
+      kind, // public | outsourced | private | unknown
       progressive: /累進/.test(l.fee || ''),
     });
   }
-  log(`輸出 ${out.length} 筆（排除民營 ${lots.length - out.length} 筆）`);
+  log(`輸出 ${out.length} 筆（其中民營 ${out.filter(l => l.kind === 'private').length} 筆）`);
   if (!out.length) throw new Error('整理後沒有任何停車場');
   const kinds = {}; for (const l of out) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
   log('類別：', JSON.stringify(kinds), '；有剩餘車位數：', out.filter(l => l.avail >= 0 && l.avail !== null).length,

@@ -1,6 +1,6 @@
 // 台中身障停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,6 +10,7 @@ const S = {
   data: null,   // { updated, source, lots: [...] }
   origin: null, // { lat, lng, label }
   shown: PAGE,
+  showPrivate: localStorage.getItem('showPrivate') === '1', // 是否列出民營停車場
 };
 
 // ---------- 資料 ----------
@@ -44,6 +45,7 @@ const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 10
 function setStatus(html) { $('#status').innerHTML = html; }
 
 function perkText(lot) {
+  if (lot.kind === 'private') return '民營停車場：<b>不適用</b>公有停車場的身障優惠，有無優惠以現場公告為準';
   if (/^(未收費|免費|不收費)/.test(lot.fee || '')) return '♿ <b>本停車場免費</b>，可直接停放';
   const plate = lot.progressive ? '掛身障專用車牌：每日 4 小時免費（累進費率）' : '掛身障專用車牌：多數全天免費（累進費率路段為每日 4 小時）';
   return `♿ <b>貼識別證：每日前 4 小時免費</b><br>${plate}`;
@@ -66,9 +68,10 @@ function navLinks(lot) {
 
 function lotCard(lot) {
   const nav = navLinks(lot);
-  const kind = lot.kind === 'outsourced' ? '<span class="tag out">公有委外</span>' : lot.kind === 'public' ? '<span class="tag">公有</span>' : '';
+  const kind = lot.kind === 'outsourced' ? '<span class="tag out">公有委外</span>' : lot.kind === 'public' ? '<span class="tag">公有</span>'
+    : lot.kind === 'private' ? '<span class="tag priv">民營</span>' : '';
   const fee = lot.fee ? `收費：${esc(lot.fee)}` : '收費：依現場公告（資料未提供）';
-  return `<article class="lot">
+  return `<article class="lot${lot.kind === 'private' ? ' private' : ''}">
     <div class="lot-head">
       <div class="lot-name">${esc(lot.name)}</div>
       <div class="lot-dist">${fmtDist(lot.d)}</div>
@@ -77,13 +80,14 @@ function lotCard(lot) {
     <div class="lot-row">${availHtml(lot)} ${kind}</div>
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
-    <div class="perk">${perkText(lot)}</div>
+    <div class="perk${lot.kind === 'private' ? ' no' : ''}">${perkText(lot)}</div>
     <div class="actions">
       <a class="nav" href="${nav.google}" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>
         導航
       </a>
-      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple 地圖</a>
+      <button class="nav alt" data-share="${esc(lot.id)}">導航王</button>
+      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple</a>
     </div>
   </article>`;
 }
@@ -96,14 +100,14 @@ function render() {
     list.innerHTML = '';
     return;
   }
-  const lots = S.data.lots.map(l => ({ ...l, d: distM(S.origin, l) })).sort((a, b) => a.d - b.d);
+  const lots = S.data.lots.filter(l => S.showPrivate || l.kind !== 'private').map(l => ({ ...l, d: distM(S.origin, l) })).sort((a, b) => a.d - b.d);
   const near = lots.filter(l => l.d < 30000);
   if (!near.length) {
     setStatus(`<b>${esc(S.origin.label)}</b> 附近 30 公里內沒有台中公有停車場資料。`);
     list.innerHTML = '';
     return;
   }
-  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的停車場（直線距離）`);
+  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（直線距離）`);
   const shown = near.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
     (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
@@ -118,6 +122,19 @@ function setOrigin(o) {
   $('#cands').hidden = true;
   render();
   window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
+}
+
+// ---------- 分享到導航王等 App ----------
+// 導航王沒有公開的網頁開啟方式，改叫出系統分享選單，選「導航王」即可；連結用 Apple 地圖格式（內含座標）
+async function shareLot(id) {
+  const lot = S.data?.lots.find(l => l.id === id);
+  if (!lot) return;
+  const url = `https://maps.apple.com/?ll=${lot.lat},${lot.lng}&q=${encodeURIComponent(lot.name)}`;
+  if (navigator.share) {
+    try { await navigator.share({ title: lot.name, text: lot.name, url }); } catch {}
+  } else {
+    try { await navigator.clipboard.writeText(`${lot.name} ${url}`); alert('這個瀏覽器不支援分享，已複製位置連結'); } catch { prompt('複製位置連結', url); }
+  }
 }
 
 // ---------- 定位 ----------
@@ -217,8 +234,16 @@ async function checkNewVersion() {
 // ---------- 啟動 ----------
 $('#ver').textContent = `v${APP_VERSION}`;
 $('#btn-locate').onclick = locate;
+const privBtn = $('#btn-private');
+const syncPriv = () => { privBtn.classList.toggle('on', S.showPrivate); privBtn.textContent = S.showPrivate ? '✓ 已列出民營停車場' : '也列出民營停車場'; };
+syncPriv();
+privBtn.onclick = () => {
+  S.showPrivate = !S.showPrivate;
+  localStorage.setItem('showPrivate', S.showPrivate ? '1' : '0');
+  syncPriv(); S.shown = PAGE; render();
+};
 $('#dest-form').onsubmit = e => { e.preventDefault(); $('#dest').blur(); searchDest($('#dest').value); };
-$('#list').onclick = e => { const f = e.target.closest('[data-act="expand"]'); if (f) f.classList.toggle('clamp'); };
+$('#list').onclick = e => { const sh = e.target.closest('[data-share]'); if (sh) { shareLot(sh.dataset.share); return; } const f = e.target.closest('[data-act="expand"]'); if (f) f.classList.toggle('clamp'); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   checkNewVersion();

@@ -74,3 +74,9 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .foot p { margin: 0; }
 .linkbtn { color: var(--blue); }
 .area { color: var(--sub); font-size: 13px; margin-top: 2px; }
+.toggle { margin-top: 10px; height: 38px; padding: 0 14px; border-radius: 19px; background: var(--card); color: var(--sub); font-size: 15px; }
+.toggle.on { background: rgba(255, 159, 10, .18); color: var(--orange); }
+.tag.priv { color: var(--orange); }
+.lot.private { border: 1px solid rgba(255, 159, 10, .35); }
+.perk.no { background: var(--card2); color: var(--sub); }
+.perk.no b { color: var(--orange); }
