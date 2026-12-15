@@ -37,7 +37,7 @@ jobs:
           # 即時車位查詢服務網址（live/deploy.sh 部署後印出）；沒設定就不顯示「更新車位」按鈕
           LIVE_URL: ${{ secrets.LIVE_URL }}
         run: |
-          node -e "require('fs').writeFileSync('site/config.js', 'window.APP_CONFIG = ' + JSON.stringify({ googleMapsKey: process.env.GOOGLE_MAPS_KEY || '', liveUrl: process.env.LIVE_URL || '' }) + ';\n')"
+          node -e "require('fs').writeFileSync('site/config.js', 'window.APP_CONFIG = ' + JSON.stringify({ googleMapsKey: process.env.GOOGLE_MAPS_KEY || '', liveUrl: (process.env.LIVE_URL || '').replace(/[\s\x22\x27]/g, '').replace(/\/+$/, '') }) + ';\n')"
       - name: 抓取停車場與剩餘車位
         id: fetch
         continue-on-error: true
@@ -65,8 +65,10 @@ jobs:
         env:
           LIVE_URL: ${{ secrets.LIVE_URL }}
         run: |
-          echo "health: $(curl -s -m 20 "$LIVE_URL/health")"
-          curl -s -m 30 -i -H 'Origin: https://cchiouyu.github.io' "$LIVE_URL/avail?id=01P0C0001E" | grep -iE '^HTTP|access-control-allow-origin|^\{' || echo "查詢失敗"
+          U=$(printf '%s' "$LIVE_URL" | tr -d '[:space:]"'"'" | sed 's#/*$##')
+          echo "網址長度 ${#U}，開頭 ${U:0:8}，結尾 ${U: -12}"
+          curl -sS -m 20 -o /dev/null -w "health HTTP %{http_code}\n" "$U/health" || true
+          curl -sS -m 30 -i -H 'Origin: https://cchiouyu.github.io' "$U/avail?id=01P0C0001E" | grep -iE '^HTTP|access-control-allow-origin|^\{' || echo "查詢失敗"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
