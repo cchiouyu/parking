@@ -31,7 +31,11 @@
 另一個資料集 83600「臺中市身障車位」是路邊身障停車格位置（CSV），第一版尚未使用。
 
 目的地搜尋：用 Google 地點搜尋（Places API (New) Text Search，偏重台中範圍）；沒有金鑰或失敗時改用 OpenStreetMap Nominatim；另外比對停車場名稱。
-距離：用 Google Routes API（Compute Route Matrix，開車、不考慮即時路況）算直線最近一批停車場的開車距離與時間，依開車距離排序；同一起點算過就記住。沒有金鑰或失敗時用直線距離。
+距離：用 Google Routes API（Compute Route Matrix）算直線最近一批停車場的路線距離與時間並依此排序；同一起點算過就記住。沒有金鑰或失敗時用直線距離。
+- 用「目前位置」：算從你這裡**開車**到停車場（不考慮即時路況）。
+- 搜尋目的地：算從停車場**走路**到目的地。
+
+一次列 10 個停車場，按「再顯示 10 個」展開，展開時只多算新出現的那幾個。
 
 Google 金鑰放在 GitHub secret `GOOGLE_MAPS_KEY`，發布時由 Actions 寫進網站的 `config.js`（repo 裡的 `config.js` 是空的）。金鑰在網頁上看得到，所以要在 Google Cloud 限制：
 - 應用程式限制：網站，只允許 `https://cchiouyu.github.io/*`
