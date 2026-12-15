@@ -69,6 +69,23 @@ jobs:
           echo "網址長度 ${#U}，開頭 ${U:0:8}，結尾 ${U: -12}"
           curl -sS -m 20 -o /dev/null -w "health HTTP %{http_code}\n" "$U/health" || true
           curl -sS -m 30 -i -H 'Origin: https://cchiouyu.github.io' "$U/avail?id=01P0C0001E" | grep -iE '^HTTP|access-control-allow-origin|^\{' || echo "查詢失敗"
+      - name: 檢查 Google 金鑰（地點搜尋、開車距離）
+        if: env.GOOGLE_MAPS_KEY != ''
+        continue-on-error: true
+        env:
+          GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
+        run: |
+          K=$(printf '%s' "$GOOGLE_MAPS_KEY" | tr -d '[:space:]')
+          echo "== Routes API（開車距離）"
+          curl -s -m 30 -X POST https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix \
+            -H 'content-type: application/json' -H "x-goog-api-key: $K" -H 'Referer: https://cchiouyu.github.io/parking/' \
+            -H 'x-goog-fieldmask: originIndex,destinationIndex,distanceMeters,duration,condition' \
+            -d '{"origins":[{"waypoint":{"location":{"latLng":{"latitude":24.1477,"longitude":120.6736}}}}],"destinations":[{"waypoint":{"location":{"latLng":{"latitude":24.1608,"longitude":120.6469}}}}],"travelMode":"DRIVE","routingPreference":"TRAFFIC_UNAWARE"}' \
+            | sed "s/$K/***/g" | head -c 800; echo
+          echo "== Places API（地點搜尋）"
+          curl -s -m 30 -o /dev/null -w "HTTP %{http_code}\n" -X POST https://places.googleapis.com/v1/places:searchText \
+            -H 'content-type: application/json' -H "x-goog-api-key: $K" -H 'Referer: https://cchiouyu.github.io/parking/' \
+            -H 'x-goog-fieldmask: places.displayName' -d '{"textQuery":"臺中市政府","pageSize":1}'
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
