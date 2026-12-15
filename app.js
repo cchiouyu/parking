@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -105,6 +105,8 @@ function setStatus(html) { $('#status').innerHTML = html; }
 function perkTag(lot) {
   if (lot.kind === 'private') return '';
   if (/^(未收費|免費|不收費)|交通局免費/.test(lot.fee || '')) return '<span class="tag perk-tag">免費停車</span>';
+  // 宜蘭公有路外停車場的身障優惠由各場自訂，不一定有
+  if (lot.city === 'yilan') return '<span class="tag perk-tag">♿ 優惠依現場</span>';
   return '<span class="tag perk-tag">♿ 身障優惠</span>';
 }
 
@@ -128,6 +130,8 @@ async function refreshLot(id) {
   LIVE.set(id, st); render();
   try {
     const r = await fetch(`${LIVE_URL}/avail?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+    // 400：舊版服務還不認得其他縣市的停車場代碼
+    if (r.status === 400) { LIVE.set(id, { ...st, busy: false, err: '這個停車場暫時無法即時更新' }); render(); return; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) { LIVE.set(id, { ...st, busy: false, err: '這個停車場沒有提供即時車位' }); render(); return; }
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
@@ -202,7 +206,7 @@ function render() {
   const lots = S.data.lots.filter(l => S.showPrivate || l.kind !== 'private').map(l => ({ ...l, d: distM(S.origin, l) })).sort((a, b) => a.d - b.d);
   const near = lots.filter(l => l.d < 30000);
   if (!near.length) {
-    setStatus(`<b>${esc(S.origin.label)}</b> 附近 30 公里內沒有台中公有停車場資料。`);
+    setStatus(`<b>${esc(S.origin.label)}</b> 附近 30 公里內沒有停車場資料（目前有台中市、宜蘭縣）。`);
     list.innerHTML = '';
     return;
   }
@@ -283,6 +287,7 @@ const GOOGLE_KEY = (window.APP_CONFIG && window.APP_CONFIG.googleMapsKey) || '';
 const TAICHUNG = { lat: 24.15, lng: 120.67 };
 
 async function googleSearch(q) {
+  const bias = S.me || (S.origin && { lat: S.origin.lat, lng: S.origin.lng }) || TAICHUNG; // 優先找你附近的
   const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -292,7 +297,7 @@ async function googleSearch(q) {
     },
     body: JSON.stringify({
       textQuery: q, languageCode: 'zh-TW', regionCode: 'TW', pageSize: 8,
-      locationBias: { circle: { center: { latitude: TAICHUNG.lat, longitude: TAICHUNG.lng }, radius: 50000 } },
+      locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } },
     }),
   });
   if (!r.ok) throw new Error('Google HTTP ' + r.status);
@@ -308,7 +313,7 @@ async function osmSearch(q) {
   const u = new URL('https://nominatim.openstreetmap.org/search');
   u.search = new URLSearchParams({
     q, format: 'jsonv2', limit: '6', countrycodes: 'tw', 'accept-language': 'zh-TW',
-    viewbox: '120.45,24.45,121.45,23.98', bounded: '1',
+    viewbox: '120.45,25.05,122.0,23.98', bounded: '1', // 台中＋宜蘭
   });
   const r = await fetch(u);
   if (!r.ok) return [];

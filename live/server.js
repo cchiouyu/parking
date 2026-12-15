@@ -1,8 +1,10 @@
-// 即時車位查詢服務：網頁按「更新車位」時呼叫，向交通部 TDX 查臺中路外停車場的最新剩餘車位
+// 即時車位查詢服務：網頁按「更新車位」時呼叫，向交通部 TDX 查路外停車場的最新剩餘車位（台中、宜蘭）
 // 部署在 Google Cloud Run 台灣機房（asia-east1），TDX 金鑰放在環境變數，不會出現在網頁裡
-//   GET /avail?id=<CarParkID>  → { id, avail, total, time }
+//   GET /avail?id=<CarParkID>              → 台中 { id, avail, total, time }
+//   GET /avail?id=tdx:YilanCounty:<ID>     → 其他縣市
 //   GET /health                → ok
-// 為了不頻繁打 TDX：整份臺中剩餘車位快取 60 秒，所有人共用
+// 為了不頻繁打 TDX：每個縣市整份剩餘車位快取 60 秒，所有人共用
+const CITIES = ['Taichung', 'YilanCounty'];
 import http from 'node:http';
 
 const clean = v => String(v || '').replace(/[\s"']/g, '');
@@ -26,13 +28,15 @@ async function getToken() {
   return token;
 }
 
-let cache = null, cacheAt = 0, pending = null;
-async function availability() {
-  if (cache && Date.now() - cacheAt < CACHE_MS) return cache;
-  if (pending) return pending;
-  pending = (async () => {
+const caches = new Map(); // city → { map, at, pending }
+async function availability(city) {
+  const c = caches.get(city) || {};
+  caches.set(city, c);
+  if (c.map && Date.now() - c.at < CACHE_MS) return c.map;
+  if (c.pending) return c.pending;
+  c.pending = (async () => {
     const t = await getToken();
-    const r = await fetch(`${TDX}/api/basic/v1/Parking/OffStreet/ParkingAvailability/City/Taichung?%24format=JSON`, {
+    const r = await fetch(`${TDX}/api/basic/v1/Parking/OffStreet/ParkingAvailability/City/${city}?%24format=JSON`, {
       headers: { authorization: `Bearer ${t}`, 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) throw new Error('TDX HTTP ' + r.status);
@@ -46,10 +50,10 @@ async function availability() {
         time: a.DataCollectTime || j.UpdateTime || null,
       });
     }
-    cache = map; cacheAt = Date.now();
+    c.map = map; c.at = Date.now();
     return map;
-  })().finally(() => { pending = null; });
-  return pending;
+  })().finally(() => { c.pending = null; });
+  return c.pending;
 }
 
 http.createServer(async (req, res) => {
@@ -62,10 +66,13 @@ http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (u.pathname === '/health') return res.end('ok');
   if (u.pathname !== '/avail' || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }
-  const id = (u.searchParams.get('id') || '').replace(/^tdx:/, '');
+  let id = (u.searchParams.get('id') || '').replace(/^tdx:/, ''), city = 'Taichung';
+  const m2 = id.match(/^([A-Za-z]+):(.+)$/);
+  if (m2) { city = m2[1]; id = m2[2]; }
+  if (!CITIES.includes(city)) { res.writeHead(400); return res.end('bad city'); }
   if (!/^[A-Za-z0-9_-]{3,40}$/.test(id)) { res.writeHead(400); return res.end('bad id'); }
   try {
-    const m = await availability();
+    const m = await availability(city);
     const a = m.get(id);
     res.setHeader('content-type', 'application/json; charset=utf-8');
     res.setHeader('cache-control', 'no-store');

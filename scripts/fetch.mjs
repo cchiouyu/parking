@@ -180,8 +180,8 @@ async function tdxToken() {
   }));
   return j.access_token;
 }
-async function tdx(token, path) {
-  const j = parseJson(await get(`${TDX}/api/basic/v1/Parking/OffStreet/${path}/City/Taichung?%24format=JSON`,
+async function tdx(token, path, city = 'Taichung') {
+  const j = parseJson(await get(`${TDX}/api/basic/v1/Parking/OffStreet/${path}/City/${city}?%24format=JSON`,
     { headers: { authorization: `Bearer ${token}`, 'accept-encoding': 'br,gzip' } }));
   return findRecords(j) || [];
 }
@@ -236,6 +236,67 @@ async function fetchTdx() {
       };
     }).filter(Boolean);
   } catch (e) { log('TDX 失敗：', e.message); return null; }
+}
+
+// ---------- 其他縣市（目前：宜蘭縣），直接用 TDX ----------
+// 和台中不同：沒有另外的收費表，公有/民營看 TDX 的 OperationType，再用名稱判斷委外業者。
+const EXTRA_CITIES = [
+  { code: 'YilanCounty', city: 'yilan', label: '宜蘭縣',
+    towns: /(宜蘭市|羅東鎮|蘇澳鎮|頭城鎮|礁溪鄉|壯圍鄉|員山鄉|冬山鄉|五結鄉|三星鄉|大同鄉|南澳鄉)/ },
+];
+const OPERATOR_BRAND = /TIMES|Times|嘟嘟房|台灣聯通|城市車旅|CITY PARKING|俥亭|博客|管得寬|有限公司|企業社|股份/;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function fetchExtraCity(token, c, ov) {
+  const parks = await tdx(token, 'CarPark', c.code);
+  await sleep(6000); // TDX 每秒請求數有限制
+  let avail = [];
+  try { avail = await tdx(token, 'ParkingAvailability', c.code); } catch (e) { log(`${c.label} 剩餘車位失敗：`, e.message); }
+  await sleep(6000);
+  const av = new Map(avail.map(a => [a.CarParkID, a]));
+  const carOf = a => (a?.Availabilities || []).find(s => s.SpaceType === 1);
+  const cov = ov[c.code] || {};
+  const lots = [];
+  const push = (id, name, lat, lng, address, fee, kind) => {
+    if (/機車停車場|拖吊|保管場/.test(name) || (cov.exclude || []).includes(name)) return;
+    const a = av.get(id), car = carOf(a);
+    if (cov.private?.includes(name)) kind = 'private';
+    else if (cov.outsourced?.includes(name)) kind = 'outsourced';
+    else if (cov.public?.includes(name)) kind = 'public';
+    const town = (address || '').match(c.towns)?.[1] || (name.match(c.towns)?.[1]) || '';
+    lots.push({
+      id: `tdx:${c.code}:${id}`, name, area: town ? `${town} · ${c.label}` : c.label,
+      lat, lng, avail: car ? num(car.AvailableSpaces) : null, total: car ? num(car.NumberOfSpaces) : null,
+      fee: fee && !/^(未知|無|-)$/.test(fee) ? fee : null, address: address || null, kind,
+      progressive: false, feeFixed: false, feeSource: fee && !/^(未知|無|-)$/.test(fee) ? 'tdx' : null, city: c.city,
+    });
+  };
+  for (const p of parks) {
+    const pos = p.CarParkPosition || {};
+    const coord = fixCoord(num(pos.PositionLat), num(pos.PositionLon));
+    if (!coord) continue;
+    const name = String(str(p.CarParkName)).trim();
+    const op = Number(p.OperationType);
+    // OperationType 1 公營：名稱是業者品牌的，多半是公有土地委外經營
+    const kind = op === 3 ? 'private' : op === 2 || OPERATOR_BRAND.test(name) ? 'outsourced' : 'public';
+    push(p.CarParkID, name, coord[0], coord[1], String(str(p.Address) || '').trim(), String(str(p.FareDescription) || '').trim(), kind);
+  }
+  // TDX 停車場名單缺漏、但有即時車位的：用 data/extra-lots.json 人工確認過的座標補上
+  let extra = [];
+  try { extra = JSON.parse(await readFile('data/extra-lots.json', 'utf8'))[c.code] || []; } catch {}
+  const have = new Set(parks.map(p => p.CarParkID));
+  for (const e of extra) if (!have.has(e.id)) push(e.id, e.name, e.lat, e.lng, e.address, '', e.kind);
+  const kinds = {}; for (const l of lots) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
+  log(`${c.label}：TDX 停車場 ${parks.length}、剩餘車位 ${avail.length}，輸出 ${lots.length}（${JSON.stringify(kinds)}，有即時車位 ${lots.filter(l => l.avail !== null).length}）`);
+  return lots;
+}
+
+// 抓不到時沿用網站上目前的資料，避免某個縣市整個消失
+async function previousLots(city) {
+  try {
+    const j = parseJson(await get('https://cchiouyu.github.io/parking/data/parking.json', { timeout: 20000 }));
+    return (j.lots || []).filter(l => l.city === city);
+  } catch { return []; }
 }
 
 // ---------- 主程式 ----------
@@ -334,6 +395,19 @@ async function main() {
       feeFixed: !!l.feeFixed,
       feeSource: l.feeSource || (l.fee ? 'tdx' : null), // manual | official | tdx
     });
+  }
+  for (const l of out) l.city = 'taichung';
+  // 其他縣市
+  let token = null;
+  try { token = await tdxToken(); } catch (e) { log('TDX 取得權杖失敗：', e.message); }
+  for (const c of EXTRA_CITIES) {
+    let lots = [];
+    if (token) {
+      await sleep(6000);
+      try { lots = await fetchExtraCity(token, c, ov); } catch (e) { log(`${c.label} 失敗：`, e.message); }
+    }
+    if (!lots.length) { lots = await previousLots(c.city); log(`${c.label}：沿用網站上的舊資料 ${lots.length} 筆`); }
+    out.push(...lots);
   }
   log(`輸出 ${out.length} 筆（其中民營 ${out.filter(l => l.kind === 'private').length} 筆）`);
   if (!out.length) throw new Error('整理後沒有任何停車場');

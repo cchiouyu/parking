@@ -60,3 +60,13 @@ GitHub 排程實際上約 1～2 小時才跑一次，列表上的剩餘車位可
 - 發布後 `data/source-sample.json` 有原始資料前 3 筆，方便檢查欄位
 
 身障優惠以現場公告與臺中市政府最新規定為準。
+
+## 宜蘭縣（1.9.0 起）
+
+- 資料：交通部 TDX `City/YilanCounty`（停車場＋剩餘車位），在 `scripts/fetch.mjs` 的 `EXTRA_CITIES` 設定；每筆有 `city` 欄位（`taichung`／`yilan`）。
+- TDX 停車場名單缺、但有即時車位的停車場：座標用 Google 地點搜尋找到、人工確認後寫在 `data/extra-lots.json`。
+- 公有／民營：看 TDX 的 OperationType；公營但名稱是業者（TIMES、嘟嘟房、○○有限公司…）的當作公有委外。可在 `data/overrides.json` 的 `YilanCounty: { private, outsourced, public, exclude }` 手動修正。
+- 收費：TDX 全部是「未知」，顯示「依現場公告」。
+- 身障優惠：宜蘭公有路外停車場的優惠由各場自訂，所以標「♿ 優惠依現場」；路邊規定寫在頁面上方的說明。
+- 即時「更新車位」：`live/server.js` 已支援 `tdx:YilanCounty:<ID>`，**要重新部署 Cloud Run（`bash live/deploy.sh`）才會生效**；沒重新部署前，宜蘭的停車場按更新會顯示「暫時無法即時更新」，列表上的車位數仍會隨網站資料更新。
+- 檢查其他縣市資料：Actions → probe-cities → Run workflow（填 TDX 縣市代碼，例如 `Taipei Tainan`）。

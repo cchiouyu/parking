@@ -99,3 +99,6 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .tag.perk-tag { background: rgba(255, 214, 10, .15); color: var(--yellow); font-weight: 600; }
 .lot-dist { text-align: right; }
 .lot-dist small { display: block; font-size: 13px; color: var(--sub); }
+
+.rules h3 { font-size: 15px; margin: 12px 0 4px; color: var(--yellow); }
+.rules-note { font-size: 13px; color: var(--sub); margin: 8px 0 0; }
