@@ -21,13 +21,14 @@ a { color: var(--blue); text-decoration: none; }
 
 main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 
-.search { display: grid; gap: 10px; }
+.search { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 .primary {
   display: flex; align-items: center; justify-content: center; gap: 8px;
   height: 50px; border-radius: 14px; background: var(--blue); color: #fff; font-size: 18px; font-weight: 600;
 }
 .primary:active { opacity: .8; }
 .dest { display: flex; gap: 8px; }
+.dest-box { position: relative; flex: 1; min-width: 0; display: flex; }
 .dest input {
   flex: 1; min-width: 0; height: 46px; border-radius: 12px; border: 0; padding: 0 14px;
   background: var(--card); font-size: 17px; outline: none;
@@ -74,8 +75,20 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .foot p { margin: 0; }
 .linkbtn { color: var(--blue); }
 .area { color: var(--sub); font-size: 13px; margin-top: 2px; }
-.toggle { margin-top: 10px; height: 38px; padding: 0 14px; border-radius: 19px; background: var(--card); color: var(--sub); font-size: 15px; }
-.toggle.on { background: rgba(255, 159, 10, .18); color: var(--orange); }
+.toggle {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  margin-top: 10px; height: 46px; border-radius: 12px; font-size: 16px; font-weight: 600;
+  background: transparent; color: var(--orange); border: 2px solid var(--orange);
+}
+.toggle:active { opacity: .7; }
+.toggle.on { background: var(--orange); color: #000; }
+.toggle .sw { width: 38px; height: 22px; border-radius: 11px; background: rgba(255,159,10,.3); position: relative; flex: none; }
+.toggle .sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--orange); transition: left .15s; }
+.toggle.on .sw { background: rgba(0,0,0,.25); }
+.toggle.on .sw::after { left: 18px; background: #fff; }
+.clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; display: grid; place-items: center; color: var(--sub); }
+.dest input { padding-right: 44px; width: 100%; }
+.dest input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
 .tag.priv { color: var(--orange); }
 .lot.private { border: 1px solid rgba(255, 159, 10, .35); }
 .perk.no { background: var(--card2); color: var(--sub); }

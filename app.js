@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -124,6 +124,7 @@ function setOrigin(o) {
   try { localStorage.setItem('origin', JSON.stringify(o)); } catch {}
   $('#cands').hidden = true;
   render();
+  if (typeof syncClear === 'function') syncClear();
   window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
 
@@ -238,11 +239,29 @@ async function checkNewVersion() {
 $('#ver').textContent = `v${APP_VERSION}`;
 $('#btn-locate').onclick = locate;
 const privBtn = $('#btn-private');
-const syncPriv = () => { privBtn.classList.toggle('on', S.showPrivate); privBtn.textContent = S.showPrivate ? '✓ 已列出民營停車場' : '也列出民營停車場'; };
+const syncPriv = () => {
+  privBtn.classList.toggle('on', S.showPrivate);
+  privBtn.innerHTML = `<span class="sw"></span>${S.showPrivate ? '已列出民營停車場（再按隱藏）' : '也列出民營停車場'}`;
+};
 syncPriv();
 privBtn.onclick = () => {
   S.showPrivate = !S.showPrivate;
   syncPriv(); S.shown = PAGE; render();
+};
+// 搜尋欄的 × 清除鍵：清掉文字、候選地點與這次的搜尋結果
+const destInput = $('#dest'), clearBtn = $('#btn-clear');
+const syncClear = () => { clearBtn.hidden = !destInput.value && !(S.origin && S.origin.label !== '目前位置'); };
+destInput.addEventListener('input', syncClear);
+clearBtn.onclick = () => {
+  destInput.value = '';
+  $('#cands').hidden = true;
+  if (S.origin && S.origin.label !== '目前位置') {
+    S.origin = null;
+    try { localStorage.removeItem('origin'); } catch {}
+    render();
+  }
+  syncClear();
+  destInput.focus();
 };
 $('#dest-form').onsubmit = e => { e.preventDefault(); $('#dest').blur(); searchDest($('#dest').value); };
 $('#list').onclick = e => { const sh = e.target.closest('[data-share]'); if (sh) { shareLot(sh.dataset.share); return; } const f = e.target.closest('[data-act="expand"]'); if (f) f.classList.toggle('clamp'); };
@@ -254,6 +273,7 @@ document.addEventListener('visibilitychange', () => {
 
 (async () => {
   try { S.origin = JSON.parse(localStorage.getItem('origin')); } catch {}
+  syncClear();
   setStatus('讀取停車場資料…');
   try {
     await loadData();

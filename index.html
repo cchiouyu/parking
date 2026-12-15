@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="台中公有停車" />
   <meta name="theme-color" content="#000000" />
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <header class="topbar safe-top">
@@ -30,7 +30,12 @@
         用我的位置
       </button>
       <form id="dest-form" class="dest" autocomplete="off">
-        <input id="dest" type="search" enterkeyhint="search" placeholder="或輸入目的地，如：臺中榮總" />
+        <div class="dest-box">
+          <input id="dest" type="search" enterkeyhint="search" placeholder="或輸入目的地，如：臺中榮總" />
+          <button type="button" id="btn-clear" class="clear" aria-label="清除搜尋" hidden>
+            <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#1c1c1e" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
         <button type="submit" class="go">搜尋</button>
       </form>
       <div id="cands" class="cands" hidden></div>
@@ -57,6 +62,6 @@
   </footer>
 
   <script src="config.js?v=1"></script>
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
