@@ -1,6 +1,6 @@
 // 台中公有停車
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,11 +44,11 @@ const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 10
 // ---------- 畫面 ----------
 function setStatus(html) { $('#status').innerHTML = html; }
 
-function perkText(lot) {
-  if (lot.kind === 'private') return '民營停車場：<b>不適用</b>公有停車場的身障優惠，有無優惠以現場公告為準';
-  if (/^(未收費|免費|不收費)/.test(lot.fee || '')) return '♿ <b>本停車場免費</b>，可直接停放';
-  const plate = lot.progressive ? '掛身障專用車牌：每日 4 小時免費（累進費率）' : '掛身障專用車牌：多數全天免費（累進費率路段為每日 4 小時）';
-  return `♿ <b>貼識別證：每日前 4 小時免費</b><br>${plate}`;
+// 身障優惠標籤：公有（含委外）停車場才標；詳細規定在頁面上方「身障停車優惠說明」
+function perkTag(lot) {
+  if (lot.kind === 'private') return '';
+  if (/^(未收費|免費|不收費)|交通局免費/.test(lot.fee || '')) return '<span class="tag perk-tag">免費停車</span>';
+  return '<span class="tag perk-tag">♿ 身障優惠</span>';
 }
 
 // ---------- 即時更新單一停車場車位（台灣機房的 parking-live 服務，見 live/） ----------
@@ -110,12 +110,11 @@ function lotCard(lot) {
       <div class="lot-dist">${fmtDist(lot.d)}</div>
     </div>
     ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
-    <div class="lot-row">${availHtml(LIVE.get(lot.id)?.at ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind}</div>
+    <div class="lot-row">${availHtml(LIVE.get(lot.id)?.at ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind} ${perkTag(lot)}</div>
     ${refreshHtml(lot) ? `<div class="live-row">${refreshHtml(lot)}</div>` : ''}
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
     ${lot.fee && !lot.feeFixed ? `<div class="stale">${lot.feeSource === 'official' ? '收費依停車管理處收費表，以現場公告為準' : '收費資料可能非最新，以現場公告為準'}</div>` : ''}
-    <div class="perk${lot.kind === 'private' ? ' no' : ''}">${perkText(lot)}</div>
     <div class="actions">
       <a class="nav" href="${nav.google}" target="_blank" rel="noopener">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>
