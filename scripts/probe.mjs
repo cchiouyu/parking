@@ -14,7 +14,7 @@ for (const c of cities) {
     const t = await r.text();
     console.log(`${c} ${ep}: HTTP ${r.status}, ${t.length} bytes`);
     await writeFile(`probe/${c}-${ep}.json`, t);
-    await new Promise(res => setTimeout(res, 1500));
+    await new Promise(res => setTimeout(res, 6000));
   }
 }
 
