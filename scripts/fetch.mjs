@@ -288,11 +288,18 @@ async function main() {
       const same = c => c.dist === f.dist && c.l.kind !== 'private';
       let m = cands.filter(c => same(c) && c.n === fn);
       if (!m.length) m = cands.filter(c => same(c) && (c.n.startsWith(fn) || fn.startsWith(c.n)) && c.n.length >= 2);
-      if (m.length !== 1) { miss.push(`${f.dist}${f.name}${m.length > 1 ? `（${m.length} 個同名）` : ''}`); continue; }
-      const l = m[0].l;
-      l.fee = /^\d/.test(f.fee) ? `汽車 ${f.fee}` : f.fee;
-      l.feeSource = 'official';
-      hit++;
+      // 名稱完全相同的多個場（如同一公園的分區）收費相同，一起套用；只是開頭相同的有多個就不套用，避免套錯
+      const exact = m.length > 1 && m.every(c => c.n === fn);
+      if (!m.length || (m.length > 1 && !exact)) {
+        const near = cands.filter(c => c.dist === f.dist && c.n.includes(fn.slice(0, 2))).map(c => c.n).slice(0, 4);
+        miss.push(`${f.dist}${f.name}${m.length > 1 ? `（${m.length} 個：${m.map(c => c.n).join('/')}）` : near.length ? `（TDX 近似：${near.join('/')}）` : ''}`);
+        continue;
+      }
+      for (const { l } of m) {
+        l.fee = /^\d/.test(f.fee) ? `汽車 ${f.fee}` : f.fee;
+        l.feeSource = 'official';
+        hit++;
+      }
     }
     log(`停車管理處收費表（${officialFrom}）：${official.length} 筆，對到 ${hit} 個停車場；沒對到 ${miss.length} 筆：${miss.slice(0, 40).join('、')}`);
   }

@@ -82,7 +82,8 @@ export function normName(s) {
   return String(s || '')
     .replace(/^(\d+|累進|一般)-/, '')      // 「30-交通局大樓…」「累進-臺灣大道…」
     .replace(/-(汽車|機車)$/, '')
-    .replace(/[（(][^）)]*[）)]/g, '')      // 括號內容
+    .replace(/[（(]([A-Za-z])區?[）)]/g, '$1') // 「惠中(A區)」→「惠中A」
+    .replace(/[（(][^）)]*[）)]/g, '')      // 其他括號內容
     .replace(/臺/g, '台')
     .replace(/停車場|停車區|汽車|附屬|附設|P$|\s/g, '')
     .replace(/-.*$/, '');
