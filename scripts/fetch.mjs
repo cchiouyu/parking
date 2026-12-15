@@ -8,7 +8,7 @@
 // 有 TDX 金鑰時，另外用 TDX 的停車場基本資料補上收費說明、公有/民營。
 // 金鑰只放在 GitHub secrets，不寫在程式裡。
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { fetchOfficialFees, normName, normDist } from './fees.mjs';
+import { fetchOfficialFees, normName, normDist, baseName } from './fees.mjs';
 
 const OUT_DIR = process.argv[2] || 'site/data';
 const DATASET_ID = '83931';
@@ -279,7 +279,10 @@ async function main() {
   if (official?.length) {
     const cands = lots.map(l => {
       const parts = l.name.split('-');
-      return { l, dist: normDist(parts.length >= 3 ? parts[0] : ''), n: normName(parts.length >= 3 ? parts.slice(2).join('-') : l.name) };
+      const dist = normDist(parts.length >= 3 ? parts[0] : '');
+      let n = normName(parts.length >= 3 ? parts.slice(2).join('-') : l.name);
+      if (dist && n.startsWith(dist) && n.length > dist.length + 1) n = n.slice(dist.length); // 「大雅永興」→「永興」
+      return { l, dist, n };
     });
     let hit = 0; const miss = [];
     for (const f of official) {
@@ -289,7 +292,7 @@ async function main() {
       let m = cands.filter(c => same(c) && c.n === fn);
       if (!m.length) m = cands.filter(c => same(c) && (c.n.startsWith(fn) || fn.startsWith(c.n)) && c.n.length >= 2);
       // 名稱完全相同的多個場（如同一公園的分區）收費相同，一起套用；只是開頭相同的有多個就不套用，避免套錯
-      const exact = m.length > 1 && m.every(c => c.n === fn);
+      const exact = m.length > 1 && m.every(c => c.n === fn || baseName(c.n) === fn);
       if (!m.length || (m.length > 1 && !exact)) {
         const near = cands.filter(c => c.dist === f.dist && c.n.includes(fn.slice(0, 2))).map(c => c.n).slice(0, 4);
         miss.push(`${f.dist}${f.name}${m.length > 1 ? `（${m.length} 個：${m.map(c => c.n).join('/')}）` : near.length ? `（TDX 近似：${near.join('/')}）` : ''}`);

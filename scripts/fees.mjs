@@ -78,6 +78,7 @@ export function odsRows(buf) {
 }
 
 // ---------- 名稱比對用的正規化 ----------
+const CN_NUM = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 export function normName(s) {
   return String(s || '')
     .replace(/^(\d+|累進|一般)-/, '')      // 「30-交通局大樓…」「累進-臺灣大道…」
@@ -85,9 +86,15 @@ export function normName(s) {
     .replace(/[（(]([A-Za-z])區?[）)]/g, '$1') // 「惠中(A區)」→「惠中A」
     .replace(/[（(][^）)]*[）)]/g, '')      // 其他括號內容
     .replace(/臺/g, '台')
-    .replace(/停車場|停車區|汽車|附屬|附設|P$|\s/g, '')
+    .replace(/^台中市/, '')
+    .replace(/^[\u4e00-\u9fff]{1,2}區(?=.{2,})/, '') // 「豐原區社會住宅…」
+    .replace(/停車場|停車區|汽車|附屬|附設|\s/g, '')
+    .replace(/P(?=[A-Z0-9]*$)/, '')        // 「麗園PA」→「麗園A」、「葫蘆墩圳平面P8」→「葫蘆墩圳平面8」
+    .replace(/停([一二三四五六七八九十])$/, (_, c) => '停' + CN_NUM[c]) // 「細停二」→「細停2」
     .replace(/-.*$/, '');
 }
+// 去掉結尾的分區代號（A、B、8…）與「平面」，用來判斷多個場是不是同一處的分區
+export const baseName = n => n.replace(/[A-Z0-9]+$/, '').replace(/平面$/, '');
 export const normDist = s => String(s || '').replace(/區$/, '').trim();
 
 // ---------- 解析兩份收費表 ----------
