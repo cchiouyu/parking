@@ -5,7 +5,8 @@
 // 為了不頻繁打 TDX：整份臺中剩餘車位快取 60 秒，所有人共用
 import http from 'node:http';
 
-const ID = process.env.TDX_CLIENT_ID || '', SECRET = process.env.TDX_CLIENT_SECRET || '';
+const clean = v => String(v || '').replace(/[\s"']/g, '');
+const ID = clean(process.env.TDX_CLIENT_ID), SECRET = clean(process.env.TDX_CLIENT_SECRET);
 const ORIGINS = (process.env.ALLOW_ORIGINS || 'https://cchiouyu.github.io').split(',').map(s => s.trim());
 const TDX = 'https://tdx.transportdata.tw';
 const CACHE_MS = 60_000;

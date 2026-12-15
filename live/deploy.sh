@@ -30,12 +30,32 @@ try:
 except Exception: pass"
 }
 TDX_ID=$(read_env TDX_CLIENT_ID); TDX_SECRET=$(read_env TDX_CLIENT_SECRET)
+if [ -n "$TDX_ID" ] && [ -n "$TDX_SECRET" ]; then
+  echo
+  echo "已經有 TDX 金鑰（Client Id 開頭：${TDX_ID:0:6}…）"
+  read -r -p "要重新輸入 TDX 金鑰嗎？輸入 y 後按 Enter 重新輸入，直接按 Enter 沿用：" ANS
+  if [ "$ANS" = "y" ] || [ "$ANS" = "Y" ]; then TDX_ID=""; TDX_SECRET=""; fi
+fi
 if [ -z "$TDX_ID" ] || [ -z "$TDX_SECRET" ]; then
   echo
   echo "請貼上 TDX 金鑰（和存在 GitHub 的 TDX_CLIENT_ID／TDX_CLIENT_SECRET 相同；輸入時不會顯示）"
   read -r -p "TDX Client Id: " TDX_ID
   read -r -s -p "TDX Client Secret: " TDX_SECRET; echo
 fi
+# 去掉貼上時多出的空白、換行、引號
+TDX_ID=$(printf '%s' "$TDX_ID" | tr -d '[:space:]"'"'")
+TDX_SECRET=$(printf '%s' "$TDX_SECRET" | tr -d '[:space:]"'"'")
+
+echo "== 先確認 TDX 金鑰正確"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token \
+  -H 'content-type: application/x-www-form-urlencoded' \
+  --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$TDX_ID" --data-urlencode "client_secret=$TDX_SECRET")
+if [ "$CODE" != "200" ]; then
+  echo "TDX 金鑰不正確（HTTP $CODE）。請到 TDX 會員中心 → API 金鑰 確認 Client Id、Client Secret，再執行一次並選擇重新輸入。"
+  exit 1
+fi
+echo "  TDX 金鑰正確"
+
 
 echo "== 部署到台灣機房 asia-east1（約 2～3 分鐘）"
 cd "$(dirname "$0")"
@@ -54,7 +74,7 @@ curl -s "$URL/health"; echo
 curl -s "$URL/avail?id=01P0C0001E"; echo
 echo
 echo "=============================================="
-echo "完成！請把下面的網址存到 GitHub："
+echo "完成！如果 GitHub 已經存過 LIVE_URL 就不用再改。第一次部署請把下面的網址存到 GitHub："
 echo "github.com/cchiouyu/parking → Settings → Secrets and variables → Actions → New repository secret"
 echo
 echo "名稱 LIVE_URL"
