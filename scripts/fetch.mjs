@@ -274,13 +274,25 @@ async function tdxRetry(token, path, city) {
 }
 
 async function fetchExtraCity(token, c, ov) {
-  const parks = await tdxRetry(token, 'CarPark', c.code);
+  let parks = [];
+  try { parks = await tdxRetry(token, 'CarPark', c.code); } catch (e) { log(`${c.label} 停車場名單失敗：`, e.message); }
   await sleep(6000); // TDX 每秒請求數有限制
   let avail = [];
   try { avail = await tdxRetry(token, 'ParkingAvailability', c.code); } catch (e) { log(`${c.label} 剩餘車位失敗：`, e.message); }
   await sleep(6000);
   const av = new Map(avail.map(a => [a.CarParkID, a]));
   const carOf = a => (a?.Availabilities || []).find(s => s.SpaceType === 1);
+  // 停車場名單抓不到、但剩餘車位有：沿用網站上的停車場名單，只更新車位數
+  if (!parks.length && avail.length) {
+    const prev = await previousLots(c.city);
+    for (const l of prev) {
+      const car = carOf(av.get(l.id.split(':').pop()));
+      l.avail = car ? num(car.AvailableSpaces) : null;
+      l.total = car ? num(car.NumberOfSpaces) : l.total;
+    }
+    log(`${c.label}：停車場名單是空的，沿用舊名單 ${prev.length} 筆並更新車位（有即時車位 ${prev.filter(l => l.avail !== null).length}）`);
+    return prev;
+  }
   const cov = ov[c.code] || {};
   const lots = [];
   const push = (id, name, lat, lng, address, fee, kind) => {
