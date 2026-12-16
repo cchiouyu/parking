@@ -258,14 +258,26 @@ const EXTRA_CITIES = [
 const OPERATOR_BRAND = /TIMES|Times|嘟嘟房|台灣聯通|城市車旅|CITY PARKING|俥亭|博客|管得寬|有限公司|企業社|股份/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// TDX 偶爾回 429 或空資料：等 15 秒再試一次
+async function tdxRetry(token, path, city) {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await tdx(token, path, city);
+      if (r.length || i) return r;
+      log(`${city} ${path} 回傳 0 筆，15 秒後重試`);
+    } catch (e) {
+      if (i) throw e;
+      log(`${city} ${path} 失敗（${e.message}），15 秒後重試`);
+    }
+    await sleep(15000);
+  }
+}
+
 async function fetchExtraCity(token, c, ov) {
-  const parks = await tdx(token, 'CarPark', c.code);
+  const parks = await tdxRetry(token, 'CarPark', c.code);
   await sleep(6000); // TDX 每秒請求數有限制
   let avail = [];
-  // TDX 偶爾回 429（太頻繁），等 15 秒再試一次
-  for (let i = 0; i < 2 && !avail.length; i++) {
-    try { avail = await tdx(token, 'ParkingAvailability', c.code); } catch (e) { log(`${c.label} 剩餘車位失敗：`, e.message); if (i === 0) await sleep(15000); }
-  }
+  try { avail = await tdxRetry(token, 'ParkingAvailability', c.code); } catch (e) { log(`${c.label} 剩餘車位失敗：`, e.message); }
   await sleep(6000);
   const av = new Map(avail.map(a => [a.CarParkID, a]));
   const carOf = a => (a?.Availabilities || []).find(s => s.SpaceType === 1);
