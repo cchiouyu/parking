@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.0.1';
+const APP_VERSION = '2.1.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -187,12 +187,12 @@ function lotCard(lot) {
     <div class="fee clamp" data-act="expand">${fee}</div>
     ${lot.fee && !lot.feeFixed ? `<div class="stale">${lot.feeSource === 'official' ? '收費依停車管理處收費表，以現場公告為準' : '收費資料可能非最新，以現場公告為準'}</div>` : ''}
     <div class="actions">
-      <a class="nav" href="${nav.google}" target="_blank" rel="noopener">
+      <button class="nav" data-share="${esc(lot.id)}">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>
-        導航
-      </a>
-      <button class="nav alt" data-share="${esc(lot.id)}">導航王</button>
-      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple</a>
+        <span class="nav-txt">導航<small>導航王</small></span>
+      </button>
+      <a class="nav alt" href="${nav.google}" target="_blank" rel="noopener">Google<small>Map</small></a>
+      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple<small>Map</small></a>
     </div>
   </article>`;
 }
