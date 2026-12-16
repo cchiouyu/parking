@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -187,12 +187,12 @@ function lotCard(lot) {
     <div class="fee clamp" data-act="expand">${fee}</div>
     ${lot.fee && !lot.feeFixed ? `<div class="stale">${lot.feeSource === 'official' ? '收費依停車管理處收費表，以現場公告為準' : '收費資料可能非最新，以現場公告為準'}</div>` : ''}
     <div class="actions">
-      <a class="nav" href="${nav.google}" target="_blank" rel="noopener">
+      <button class="nav" data-share="${esc(lot.id)}">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21.7 11.3l-9-9a1 1 0 0 0-1.4 0l-9 9a1 1 0 0 0 0 1.4l9 9a1 1 0 0 0 1.4 0l9-9a1 1 0 0 0 0-1.4zM14 14.5V12h-4v3H8v-4a1 1 0 0 1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>
-        導航
-      </a>
-      <button class="nav alt" data-share="${esc(lot.id)}">導航王</button>
-      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple</a>
+        <span class="nav-txt">導航<small>導航王</small></span>
+      </button>
+      <a class="nav alt" href="${nav.google}" target="_blank" rel="noopener">Google<small>Map</small></a>
+      <a class="nav alt" href="${nav.apple}" target="_blank" rel="noopener">Apple<small>Map</small></a>
     </div>
   </article>`;
 }
@@ -230,7 +230,11 @@ function render() {
     pool.sort((a, b) => (a[k] ? a[k].m : 1e9 + a.d) - (b[k] ? b[k].m : 1e9 + b.d));
   }
   const how = !useRoute ? '直線距離' : calcing ? `計算${MODE_TXT[primary]}距離中…` : primary === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
-  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）`);
+  // 距離說明：搜尋目的地時才同時有開車＋步行
+  const hint = !GOOGLE_KEY || ROUTE.failed ? ''
+    : isMe(S.origin) ? '💡 搜尋目的地，可同時看：<br>🚗 從你這裡開到停車場<br>🚶 停好車走到目的地'
+    : `🚗 開車：你現在的位置 → 停車場<br>🚶 步行：停車場 → ${esc(S.origin.label)}${S.me ? '' : '<br>（允許定位才會顯示開車距離）'}`;
+  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${hint ? `<div class="hint">${hint}</div>` : ''}`);
   const shown = pool.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
     (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
@@ -245,7 +249,7 @@ function setOrigin(o) {
   $('#cands').hidden = true;
   render();
   if (!isMe(o)) findMe();
-  if (typeof syncClear === 'function') syncClear();
+  if (typeof syncDest === 'function') syncDest();
   window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
 
@@ -389,6 +393,8 @@ privBtn.onclick = () => {
 const destInput = $('#dest'), clearBtn = $('#btn-clear');
 const syncClear = () => { clearBtn.hidden = !destInput.value && !(S.origin && S.origin.label !== '目前位置'); };
 destInput.addEventListener('input', syncClear);
+// 搜尋欄顯示目前的目的地；用「我的位置」時清空
+const syncDest = () => { destInput.value = S.origin && !isMe(S.origin) ? S.origin.label : ''; syncClear(); };
 clearBtn.onclick = () => {
   destInput.value = '';
   $('#cands').hidden = true;
@@ -411,7 +417,7 @@ document.addEventListener('visibilitychange', () => {
 (async () => {
   try { S.origin = JSON.parse(localStorage.getItem('origin')); } catch {}
   if (S.origin && !isMe(S.origin)) findMe();
-  syncClear();
+  syncDest();
   setStatus('讀取停車場資料…');
   try {
     await loadData();

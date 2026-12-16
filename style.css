@@ -66,7 +66,10 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
   flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px;
   height: 46px; border-radius: 12px; background: var(--blue); color: #fff; font-size: 17px; font-weight: 600;
 }
-.nav.alt { flex: none; padding: 0 14px; background: var(--card2); color: var(--blue); font-weight: 500; font-size: 15px; }
+.nav.alt { flex: none; flex-direction: column; gap: 0; padding: 0 14px; background: var(--card2); color: var(--blue); font-weight: 500; font-size: 15px; line-height: 1.15; }
+.nav.alt small { font-size: 12px; opacity: .8; }
+.nav-txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
+.nav-txt small { font-size: 11px; font-weight: 500; opacity: .85; }
 .more { display: block; width: 100%; height: 46px; border-radius: 12px; background: var(--card); color: var(--blue); margin-top: 4px; }
 
 .foot { text-align: center; color: var(--sub); font-size: 13px; padding: 8px 16px; line-height: 1.6; }
@@ -102,3 +105,4 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 
 .rules h3 { font-size: 15px; margin: 12px 0 4px; color: var(--yellow); }
 .rules-note { font-size: 13px; color: var(--sub); margin: 8px 0 0; }
+.status .hint { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(10, 132, 255, .12); border-left: 3px solid var(--blue); color: #9ccaff; font-size: 14px; line-height: 1.5; }
