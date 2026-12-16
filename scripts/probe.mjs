@@ -4,7 +4,7 @@ import { writeFile, mkdir } from 'node:fs/promises';
 const TDX = 'https://tdx.transportdata.tw';
 const cities = process.argv.slice(2);
 const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: process.env.TDX_CLIENT_ID, client_secret: process.env.TDX_CLIENT_SECRET });
-const tok = (await (await fetch(`${TDX}/auth/realms/TDXConnect/protocol/openid-connect/token`, { method: 'POST', body })).json()).access_token;
+const tok = !cities.length ? 'none' : (await (await fetch(`${TDX}/auth/realms/TDXConnect/protocol/openid-connect/token`, { method: 'POST', body })).json()).access_token;
 if (!tok) throw new Error('TDX 權杖取得失敗');
 await mkdir('probe', { recursive: true });
 for (const c of cities) {
@@ -105,5 +105,6 @@ if (process.env.LIVECHECK && process.env.LIVE_URL) {
   for (const id of ['tdx:01P0C0001E', 'tdx:07P0C0003A', 'tdx:YilanCounty:58', 'tdx:Taipei:TPE0096', 'tdx:Tainan:00343229']) {
     const r = await fetch(`${base}/avail?id=${encodeURIComponent(id)}`, { headers: { origin: 'https://cchiouyu.github.io' } });
     console.log(`  ${id} → HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+    await new Promise(res => setTimeout(res, 3000));
   }
 }
