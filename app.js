@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,7 +46,9 @@ const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 10
 // 用「目前位置」→ 算從你這裡開車到停車場，依開車距離排序。
 // 搜尋目的地 → 算從停車場走路到目的地（依此排序），有你的位置時另外算從你這裡開車到停車場。
 // 同一個點算過的就記住，不重複計算（每月前 10,000 個「起點→停車場」免費）。
-const ROUTE = { DRIVE: { key: '', map: new Map(), pending: new Set() }, WALK: { key: '', map: new Map(), pending: new Set() }, failed: false };
+const ROUTE = { DRIVE: { key: '', map: new Map(), pending: new Set() }, WALK: { key: '', map: new Map(), pending: new Set() }, failedAt: 0 };
+// 失敗後 30 秒內先用直線距離，之後（或換起點、重新開 App）自動再試
+const routeDown = () => Date.now() - ROUTE.failedAt < 30_000;
 const isMe = o => o && o.label === '目前位置';
 const ptKey = o => o ? `${o.lat.toFixed(5)},${o.lng.toFixed(5)}` : '';
 const MODE_TXT = { DRIVE: '開車', WALK: '步行' };
@@ -72,7 +74,7 @@ async function computeRoutes(anchor, lots, mode) {
 
 // 回傳這個模式的快取是否對應目前的點（可以拿來用）
 function ensureRoutes(mode, anchor, pool) {
-  if (!GOOGLE_KEY || ROUTE.failed || !anchor) return false;
+  if (!GOOGLE_KEY || routeDown() || !anchor) return false;
   const C = ROUTE[mode], key = ptKey(anchor);
   if (C.key !== key) { C.key = key; C.map = new Map(); C.pending = new Set(); }
   const need = pool.filter(l => !C.map.has(l.id) && !C.pending.has(l.id));
@@ -90,7 +92,8 @@ function ensureRoutes(mode, anchor, pool) {
     render();
   }).catch(e => {
     console.warn(e);
-    ROUTE.failed = true; // 失敗就改回直線距離，不一直重試
+    ROUTE.failedAt = Date.now(); // 暫時改回直線距離
+    setTimeout(render, 31_000); // 30 秒後自動再試
     need.forEach(l => C.pending.delete(l.id));
     render();
   });
@@ -219,19 +222,19 @@ function render() {
   // 搜尋目的地時，如果知道你的位置，另外算從你這裡開車過去多遠（只顯示，不影響排序）
   const meAnchor = !isMe(S.origin) && S.me && distM(S.me, S.origin) > 300 ? S.me : null;
   const okDrive = !isMe(S.origin) && ensureRoutes('DRIVE', meAnchor, pool);
-  const useRoute = okMain && !ROUTE.failed;
+  const useRoute = okMain && !routeDown();
   const calcing = useRoute && pool.some(l => ROUTE[primary].pending.has(l.id));
   for (const l of pool) {
     if (useRoute) l[primary === 'DRIVE' ? 'drive' : 'walk'] = ROUTE[primary].map.get(l.id) || null;
-    if (okDrive && !ROUTE.failed) l.drive = ROUTE.DRIVE.map.get(l.id) || null;
+    if (okDrive && !routeDown()) l.drive = ROUTE.DRIVE.map.get(l.id) || null;
   }
   if (useRoute) {
     const k = primary === 'DRIVE' ? 'drive' : 'walk';
     pool.sort((a, b) => (a[k] ? a[k].m : 1e9 + a.d) - (b[k] ? b[k].m : 1e9 + b.d));
   }
-  const how = !useRoute ? '直線距離' : calcing ? `計算${MODE_TXT[primary]}距離中…` : primary === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
+  const how = !useRoute ? (GOOGLE_KEY && routeDown() ? '直線距離；路線距離暫時算不出來，稍後自動重試' : '直線距離') : calcing ? `計算${MODE_TXT[primary]}距離中…` : primary === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
   // 距離說明：搜尋目的地時才同時有開車＋步行
-  const hint = !GOOGLE_KEY || ROUTE.failed ? ''
+  const hint = !GOOGLE_KEY || routeDown() ? ''
     : isMe(S.origin) ? '💡 搜尋目的地，可同時看：<br>🚗 從你這裡開到停車場<br>🚶 停好車走到目的地'
     : `🚗 開車：你現在的位置 → 停車場<br>🚶 步行：停車場 → ${esc(S.origin.label)}${S.me ? '' : '<br>（允許定位才會顯示開車距離）'}`;
   setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${hint ? `<div class="hint">${hint}</div>` : ''}`);
@@ -244,6 +247,7 @@ function render() {
 
 function setOrigin(o) {
   S.origin = o;
+  ROUTE.failedAt = 0; // 換起點就重新試算路線距離
   S.shown = PAGE;
   try { localStorage.setItem('origin', JSON.stringify(o)); } catch {}
   $('#cands').hidden = true;
