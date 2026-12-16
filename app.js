@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -249,7 +249,7 @@ function setOrigin(o) {
   $('#cands').hidden = true;
   render();
   if (!isMe(o)) findMe();
-  if (typeof syncClear === 'function') syncClear();
+  if (typeof syncDest === 'function') syncDest();
   window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
 
@@ -393,6 +393,8 @@ privBtn.onclick = () => {
 const destInput = $('#dest'), clearBtn = $('#btn-clear');
 const syncClear = () => { clearBtn.hidden = !destInput.value && !(S.origin && S.origin.label !== '目前位置'); };
 destInput.addEventListener('input', syncClear);
+// 搜尋欄顯示目前的目的地；用「我的位置」時清空
+const syncDest = () => { destInput.value = S.origin && !isMe(S.origin) ? S.origin.label : ''; syncClear(); };
 clearBtn.onclick = () => {
   destInput.value = '';
   $('#cands').hidden = true;
@@ -415,7 +417,7 @@ document.addEventListener('visibilitychange', () => {
 (async () => {
   try { S.origin = JSON.parse(localStorage.getItem('origin')); } catch {}
   if (S.origin && !isMe(S.origin)) findMe();
-  syncClear();
+  syncDest();
   setStatus('讀取停車場資料…');
   try {
     await loadData();
