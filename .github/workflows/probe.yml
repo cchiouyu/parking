@@ -9,6 +9,9 @@ on:
       geocode:
         description: 對不上的即時車位用地點搜尋找座標（填搜尋前綴，如 宜蘭縣）
         default: ''
+      find:
+        description: 印出名稱含這個字的停車場原始資料
+        default: ''
       dump:
         description: 列出全部停車場（填 1）
         default: ''
@@ -25,6 +28,7 @@ jobs:
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
           DUMP: ${{ inputs.dump }}
           GEOCODE: ${{ inputs.geocode }}
+          FIND: ${{ inputs.find }}
           GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
       - uses: actions/upload-artifact@v4
         with: { name: probe, path: probe/, retention-days: 3 }

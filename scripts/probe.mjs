@@ -86,3 +86,14 @@ if (process.env.GEOCODE && process.env.GOOGLE_MAPS_KEY) for (const c of cities) 
     console.log(`  [${a.CarParkID}] ${name} → ${r.status} ${ps.join(' ／ ') || '(無)'}`);
   }
 }
+
+// 找特定停車場的原始資料（FIND＝名稱關鍵字）
+if (process.env.FIND) for (const c of cities) {
+  const fs = await import('node:fs/promises');
+  const parks = recs(JSON.parse(await fs.readFile(`probe/${c}-CarPark.json`, 'utf8')));
+  const avail = recs(JSON.parse(await fs.readFile(`probe/${c}-ParkingAvailability.json`, 'utf8')));
+  for (const p of parks.filter(p => str(p.CarParkName).includes(process.env.FIND))) {
+    console.log('\n停車場：', JSON.stringify(p).slice(0, 1500));
+    console.log('即時車位：', JSON.stringify(avail.filter(a => a.CarParkID === p.CarParkID)));
+  }
+}
