@@ -12,6 +12,9 @@ on:
       find:
         description: 印出名稱含這個字的停車場原始資料
         default: ''
+      livecheck:
+        description: 檢查即時車位服務（填 1）
+        default: ''
       dump:
         description: 列出全部停車場（填 1）
         default: ''
@@ -29,6 +32,8 @@ jobs:
           DUMP: ${{ inputs.dump }}
           GEOCODE: ${{ inputs.geocode }}
           FIND: ${{ inputs.find }}
+          LIVECHECK: ${{ inputs.livecheck }}
+          LIVE_URL: ${{ secrets.LIVE_URL }}
           GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
       - uses: actions/upload-artifact@v4
         with: { name: probe, path: probe/, retention-days: 3 }

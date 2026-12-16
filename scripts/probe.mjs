@@ -97,3 +97,13 @@ if (process.env.FIND) for (const c of cities) {
     console.log('即時車位：', JSON.stringify(avail.filter(a => a.CarParkID === p.CarParkID)));
   }
 }
+
+// 檢查即時車位服務各縣市是否可用（LIVECHECK＝1）
+if (process.env.LIVECHECK && process.env.LIVE_URL) {
+  const base = process.env.LIVE_URL.replace(/[\s"']/g, '').replace(/\/$/, '');
+  console.log('\n----- 即時車位服務 -----');
+  for (const id of ['tdx:01P0C0001E', 'tdx:07P0C0003A', 'tdx:YilanCounty:58', 'tdx:Taipei:TPE0096', 'tdx:Tainan:00343229']) {
+    const r = await fetch(`${base}/avail?id=${encodeURIComponent(id)}`, { headers: { origin: 'https://cchiouyu.github.io' } });
+    console.log(`  ${id} → HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
+  }
+}
