@@ -258,7 +258,10 @@ async function fetchExtraCity(token, c, ov) {
   const parks = await tdx(token, 'CarPark', c.code);
   await sleep(6000); // TDX 每秒請求數有限制
   let avail = [];
-  try { avail = await tdx(token, 'ParkingAvailability', c.code); } catch (e) { log(`${c.label} 剩餘車位失敗：`, e.message); }
+  // TDX 偶爾回 429（太頻繁），等 15 秒再試一次
+  for (let i = 0; i < 2 && !avail.length; i++) {
+    try { avail = await tdx(token, 'ParkingAvailability', c.code); } catch (e) { log(`${c.label} 剩餘車位失敗：`, e.message); if (i === 0) await sleep(15000); }
+  }
   await sleep(6000);
   const av = new Map(avail.map(a => [a.CarParkID, a]));
   const carOf = a => (a?.Availabilities || []).find(s => s.SpaceType === 1);
