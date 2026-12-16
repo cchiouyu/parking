@@ -36,9 +36,15 @@ async function availability(city) {
   if (c.pending) return c.pending;
   c.pending = (async () => {
     const t = await getToken();
-    const r = await fetch(`${TDX}/api/basic/v1/Parking/OffStreet/ParkingAvailability/City/${city}?%24format=JSON`, {
-      headers: { authorization: `Bearer ${t}`, 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20000),
-    });
+    let r;
+    // TDX 太忙（429）時等一下再試，最多 3 次
+    for (let i = 0; i < 3; i++) {
+      r = await fetch(`${TDX}/api/basic/v1/Parking/OffStreet/ParkingAvailability/City/${city}?%24format=JSON`, {
+        headers: { authorization: `Bearer ${t}`, 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20000),
+      });
+      if (r.status !== 429) break;
+      await new Promise(res => setTimeout(res, 1500 * (i + 1)));
+    }
     if (!r.ok) throw new Error('TDX HTTP ' + r.status);
     const j = await r.json();
     const map = new Map();
@@ -52,8 +58,27 @@ async function availability(city) {
     }
     c.map = map; c.at = Date.now();
     return map;
-  })().finally(() => { c.pending = null; });
+  })().catch(e => {
+    // 查詢失敗時，15 分鐘內的舊資料仍可用（回傳的 time 是資料原本的時間）
+    if (c.map && Date.now() - c.at < 15 * 60_000) return c.map;
+    throw e;
+  }).finally(() => { c.pending = null; });
   return c.pending;
+}
+
+const RAW = {
+  // 臺中市路外停車場即時剩餘車位（data.gov.tw 83931）
+  'taichung-avail': 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=4f9c4d26-d826-4277-8f8a-6d2469fe9653',
+};
+const rawCache = new Map();
+async function raw(key, url) {
+  const c = rawCache.get(key);
+  if (c && Date.now() - c.at < CACHE_MS) return c.body;
+  const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (parking-live)' }, signal: AbortSignal.timeout(25000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const body = await r.text();
+  rawCache.set(key, { body, at: Date.now() });
+  return body;
 }
 
 http.createServer(async (req, res) => {
@@ -65,12 +90,25 @@ http.createServer(async (req, res) => {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (u.pathname === '/health') return res.end('ok');
+  // 臺中市政府開放資料：市府主機擋國外連線，由台灣機房代抓（只限這幾個固定網址，快取 60 秒）
+  if (u.pathname.startsWith('/raw/')) {
+    const src = RAW[u.pathname.slice(5)];
+    if (!src) { res.writeHead(404); return res.end('not found'); }
+    try {
+      const body = await raw(u.pathname.slice(5), src);
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(body);
+    } catch (e) {
+      res.writeHead(502, { 'content-type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ error: '代抓失敗：' + e.message }));
+    }
+  }
   if (u.pathname !== '/avail' || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }
   let id = (u.searchParams.get('id') || '').replace(/^tdx:/, ''), city = 'Taichung';
   const m2 = id.match(/^([A-Za-z]+):(.+)$/);
   if (m2) { city = m2[1]; id = m2[2]; }
   if (!CITIES.includes(city)) { res.writeHead(400); return res.end('bad city'); }
-  if (!/^[A-Za-z0-9_-]{3,40}$/.test(id)) { res.writeHead(400); return res.end('bad id'); }
+  if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) { res.writeHead(400); return res.end('bad id'); }
   try {
     const m = await availability(city);
     const a = m.get(id);
