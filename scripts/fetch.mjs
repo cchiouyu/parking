@@ -194,7 +194,11 @@ async function fetchTdx() {
   try {
     const parks = await tdx(token, 'CarPark');
     let avail = [];
-    try { avail = await tdx(token, 'ParkingAvailability'); } catch (e) { log('TDX 剩餘車位失敗：', e.message); }
+    // 連續請求容易被 TDX 回 429（太頻繁）：間隔一下，失敗再等 15 秒重試一次
+    for (let i = 0; i < 2 && !avail.length; i++) {
+      await new Promise(r => setTimeout(r, i ? 15000 : 3000));
+      try { avail = await tdx(token, 'ParkingAvailability'); } catch (e) { log('TDX 剩餘車位失敗：', e.message); }
+    }
     log(`TDX：停車場 ${parks.length} 筆、剩餘車位 ${avail.length} 筆`);
     if (parks[0]) log('TDX 停車場欄位：', Object.keys(parks[0]).join(', '));
     // 診斷：各類別的筆數與範例名稱、車位種類、收費範例

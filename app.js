@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.3.2';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,9 +92,10 @@ function ensureRoutes(mode, anchor, pool) {
     render();
   }).catch(e => {
     console.warn(e);
+    need.forEach(l => C.pending.delete(l.id));
+    if (C.key !== key) return; // 起點已經換了，這次失敗不算
     ROUTE.failedAt = Date.now(); // 暫時改回直線距離
     setTimeout(render, 31_000); // 30 秒後自動再試
-    need.forEach(l => C.pending.delete(l.id));
     render();
   });
   return true;
@@ -148,8 +149,17 @@ async function refreshLot(id) {
   render();
 }
 
+// 按「更新車位」拿到的數字，比網站資料新才用（網站資料之後更新了就用網站的）
+function liveNewer(lot) {
+  const v = LIVE.get(lot.id);
+  if (!v?.at) return false;
+  return !S.data?.updated || v.at >= new Date(S.data.updated);
+}
+
 function availHtml(lot) {
   if (lot.avail === null || lot.avail === undefined || lot.avail < 0) return '<span class="avail na">剩餘車位：無即時資料</span>';
+  // 剩餘比總車位還多：停車場的計數器有問題，數字不可信
+  if (lot.total && lot.avail > lot.total) return '<span class="avail na">剩餘車位：資料異常，請以現場為準</span>';
   const cls = lot.avail === 0 ? 'full' : (lot.avail <= 5 || (lot.total && lot.avail / lot.total < 0.1)) ? 'low' : 'ok';
   const label = lot.avail === 0 ? '已滿' : `剩 ${lot.avail}`;
   return `<span class="avail ${cls}">${label}${lot.total ? `<small>/ ${lot.total} 格</small>` : '<small>格</small>'}</span>`;
@@ -184,7 +194,7 @@ function lotCard(lot) {
       <div class="lot-dist">${distHtml(lot)}</div>
     </div>
     ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
-    <div class="lot-row">${availHtml(LIVE.get(lot.id)?.at ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind} ${perkTag(lot)}</div>
+    <div class="lot-row">${availHtml(liveNewer(lot) ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind} ${perkTag(lot)}</div>
     ${refreshHtml(lot) ? `<div class="live-row">${refreshHtml(lot)}</div>` : ''}
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
@@ -245,7 +255,7 @@ function render() {
   if (more) more.onclick = () => { S.shown += PAGE; render(); };
 }
 
-function setOrigin(o) {
+function setOrigin(o, noScroll = false) {
   S.origin = o;
   ROUTE.failedAt = 0; // 換起點就重新試算路線距離
   S.shown = PAGE;
@@ -254,7 +264,7 @@ function setOrigin(o) {
   render();
   if (!isMe(o)) findMe();
   if (typeof syncDest === 'function') syncDest();
-  window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
+  if (!noScroll) window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
 
 // ---------- 分享到導航王等 App ----------
@@ -280,12 +290,19 @@ function findMe() {
     { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
   );
 }
-function locate() {
+// quiet：自動重新定位（開 App、回到 App 時），移動不到 100 公尺就不重畫，也不捲動畫面
+function locate(quiet = false) {
   if (!navigator.geolocation) { setStatus('<span class="err">這個瀏覽器不支援定位，請改輸入目的地。</span>'); return; }
-  setStatus('定位中…');
+  if (!quiet) setStatus('定位中…');
   navigator.geolocation.getCurrentPosition(
-    p => { S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; setOrigin({ ...S.me, label: '目前位置' }); },
-    e => setStatus(`<span class="err">${e.code === 1 ? '沒有定位權限：請到「設定 → 隱私權 → 定位服務」允許 Safari 使用位置，或改輸入目的地。' : '定位失敗，請再試一次或改輸入目的地。'}</span>`),
+    p => {
+      const moved = !S.me || distM(S.me, { lat: p.coords.latitude, lng: p.coords.longitude }) > 100;
+      S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; S.meAt = Date.now();
+      if (quiet && !moved && isMe(S.origin)) return;
+      if (quiet && !isMe(S.origin)) return; // 期間改成搜尋目的地了
+      setOrigin({ ...S.me, label: '目前位置' }, quiet);
+    },
+    e => quiet ? render() : setStatus(`<span class="err">${e.code === 1 ? '沒有定位權限：請到「設定 → 隱私權 → 定位服務」允許 Safari 使用位置，或改輸入目的地。' : '定位失敗，請再試一次或改輸入目的地。'}</span>`),
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
   );
 }
@@ -381,7 +398,7 @@ async function checkNewVersion() {
 
 // ---------- 啟動 ----------
 $('#ver').textContent = `v${APP_VERSION}`;
-$('#btn-locate').onclick = locate;
+$('#btn-locate').onclick = () => locate();
 const privBtn = $('#btn-private');
 const syncPriv = () => {
   // 只切換樣式，不重畫按鈕內容（重畫會讓開關跳動）
@@ -415,6 +432,8 @@ $('#list').onclick = e => { const rf = e.target.closest('[data-refresh]'); if (r
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   checkNewVersion();
+  // 用「目前位置」、而且上次定位超過 5 分鐘：回到 App 時重新定位
+  if (isMe(S.origin) && Date.now() - (S.meAt || 0) > 5 * 60_000) locate(true);
   loadData().then(render).catch(() => {});
 });
 
@@ -430,5 +449,7 @@ document.addEventListener('visibilitychange', () => {
     return;
   }
   render();
+  // 上次用的是「目前位置」：位置可能已經變了，重新定位一次
+  if (isMe(S.origin)) { S.me = { lat: S.origin.lat, lng: S.origin.lng }; locate(true); }
   checkNewVersion();
 })();
