@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -230,7 +230,11 @@ function render() {
     pool.sort((a, b) => (a[k] ? a[k].m : 1e9 + a.d) - (b[k] ? b[k].m : 1e9 + b.d));
   }
   const how = !useRoute ? '直線距離' : calcing ? `計算${MODE_TXT[primary]}距離中…` : primary === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
-  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）`);
+  // 距離說明：搜尋目的地時才同時有開車＋步行
+  const hint = !GOOGLE_KEY || ROUTE.failed ? ''
+    : isMe(S.origin) ? '💡 搜尋目的地，可同時看：<br>🚗 從你這裡開到停車場<br>🚶 停好車走到目的地'
+    : `🚗 開車：你現在的位置 → 停車場<br>🚶 步行：停車場 → ${esc(S.origin.label)}${S.me ? '' : '<br>（允許定位才會顯示開車距離）'}`;
+  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${hint ? `<div class="hint">${hint}</div>` : ''}`);
   const shown = pool.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
     (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
