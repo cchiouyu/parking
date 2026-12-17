@@ -2,7 +2,7 @@
 // 用法：node scripts/probe.mjs Taipei Tainan
 import { writeFile, mkdir } from 'node:fs/promises';
 const TDX = 'https://tdx.transportdata.tw';
-const cities = process.argv.slice(2);
+const cities = process.argv.slice(2).filter(c => /^[A-Za-z]+$/.test(c)); // 「-」＝不抓任何縣市
 const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: process.env.TDX_CLIENT_ID, client_secret: process.env.TDX_CLIENT_SECRET });
 const tok = !cities.length ? 'none' : (await (await fetch(`${TDX}/auth/realms/TDXConnect/protocol/openid-connect/token`, { method: 'POST', body })).json()).access_token;
 if (!tok) throw new Error('TDX 權杖取得失敗');
