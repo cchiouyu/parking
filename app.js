@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.3.2';
+const APP_VERSION = '2.3.3';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -143,8 +143,15 @@ async function refreshLot(id) {
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
     LIVE.set(id, { avail: j.avail, total: j.total, time: j.time, at: new Date() });
   } catch (e) {
-    LIVE.set(id, { ...st, busy: false, err: '更新失敗，請稍後再試' });
     console.warn(e);
+    // 即時查詢失敗（例如交通部暫時擋連線）：改抓網站上最新的整批資料（約 1～2 小時更新一次）
+    let msg = '更新失敗，請稍後再試';
+    try {
+      await loadData();
+      const t = new Date(S.data.updated);
+      msg = `即時查詢暫時失敗，改顯示 ${hhmmOf(t)} 的資料`;
+    } catch {}
+    LIVE.set(id, { ...st, busy: false, err: msg });
   }
   render();
 }
