@@ -70,7 +70,8 @@ jobs:
           curl -sS -m 20 -o /dev/null -w "health HTTP %{http_code}\n" "$U/health" || true
           curl -sS -m 30 -i -H 'Origin: https://cchiouyu.github.io' "$U/avail?id=01P0C0001E" | grep -iE '^HTTP|access-control-allow-origin|^\{' || echo "查詢失敗"
       - name: 檢查 Google 金鑰（地點搜尋、開車距離）
-        if: env.GOOGLE_MAPS_KEY != ''
+        # 只在推新版或手動執行時檢查，定時更新不檢查（每次會用掉 1 次地點搜尋、1 筆距離計算的免費額度）
+        if: github.event_name != 'schedule'
         continue-on-error: true
         env:
           GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
