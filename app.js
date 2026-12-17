@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.3.3';
+const APP_VERSION = '2.3.4';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -251,10 +251,11 @@ function render() {
   }
   const how = !useRoute ? (GOOGLE_KEY && routeDown() ? '直線距離；路線距離暫時算不出來，稍後自動重試' : '直線距離') : calcing ? `計算${MODE_TXT[primary]}距離中…` : primary === 'WALK' ? '依停車後步行到目的地的距離排序' : '依開車距離排序';
   // 距離說明：搜尋目的地時才同時有開車＋步行
+  const stale = isMe(S.origin) && S.locStale ? '<div class="hint">📍 位置可能已改變，按「用我的位置」更新</div>' : '';
   const hint = !GOOGLE_KEY || routeDown() ? ''
     : isMe(S.origin) ? '💡 搜尋目的地，可同時看：<br>🚗 從你這裡開到停車場<br>🚶 停好車走到目的地'
     : `🚗 開車：你現在的位置 → 停車場<br>🚶 步行：停車場 → ${esc(S.origin.label)}${S.me ? '' : '<br>（允許定位才會顯示開車距離）'}`;
-  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${hint ? `<div class="hint">${hint}</div>` : ''}`);
+  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${stale}${hint ? `<div class="hint">${hint}</div>` : ''}`);
   const shown = pool.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
     (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
@@ -269,7 +270,7 @@ function setOrigin(o, noScroll = false) {
   try { localStorage.setItem('origin', JSON.stringify(o)); } catch {}
   $('#cands').hidden = true;
   render();
-  if (!isMe(o)) findMe();
+  if (!isMe(o)) findMe(!S.me); // 還沒有你的位置才問；有的話只在已允許時悄悄更新
   if (typeof syncDest === 'function') syncDest();
   if (!noScroll) window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
@@ -288,9 +289,15 @@ async function shareLot(id) {
 }
 
 // ---------- 定位 ----------
+// 自動定位只在已經允許定位時才做；iPhone 常常不記住網頁的定位權限，沒允許就不主動跳出詢問
+async function geoGranted() {
+  try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted'; }
+  catch { return false; }
+}
 // 搜尋目的地時悄悄取得你的位置，用來算「從你這裡開車過去多遠」；沒權限就算了
-function findMe() {
-  if (!navigator.geolocation || !GOOGLE_KEY) return;
+// ask：你剛按了搜尋（自己的操作）才可以跳出詢問；重新打開 App 時只在已允許時悄悄抓
+async function findMe(ask = false) {
+  if (!navigator.geolocation || !GOOGLE_KEY || (!ask && !(await geoGranted()))) return;
   navigator.geolocation.getCurrentPosition(
     p => { S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; render(); },
     () => {},
@@ -298,13 +305,14 @@ function findMe() {
   );
 }
 // quiet：自動重新定位（開 App、回到 App 時），移動不到 100 公尺就不重畫，也不捲動畫面
-function locate(quiet = false) {
+async function locate(quiet = false) {
+  if (quiet && !(await geoGranted())) { S.locStale = true; render(); return; }
   if (!navigator.geolocation) { setStatus('<span class="err">這個瀏覽器不支援定位，請改輸入目的地。</span>'); return; }
   if (!quiet) setStatus('定位中…');
   navigator.geolocation.getCurrentPosition(
     p => {
       const moved = !S.me || distM(S.me, { lat: p.coords.latitude, lng: p.coords.longitude }) > 100;
-      S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; S.meAt = Date.now();
+      S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; S.meAt = Date.now(); S.locStale = false;
       if (quiet && !moved && isMe(S.origin)) return;
       if (quiet && !isMe(S.origin)) return; // 期間改成搜尋目的地了
       setOrigin({ ...S.me, label: '目前位置' }, quiet);
