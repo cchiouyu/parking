@@ -43,6 +43,18 @@ for (const c of cities) {
   console.log(`  剩餘車位：對得上停車場 ${matched}、有汽車剩餘數 ${withCar}、SpaceType 分布 ${JSON.stringify(st)}`);
   const times = avail.map(a => a.DataCollectTime).filter(Boolean).sort();
   console.log(`  車位資料時間：最舊 ${times[0]}、最新 ${times.at(-1)}`);
+  // 採集時間離現在多久：太舊的車位數不能當即時資料
+  const kindOf = { 1: '公有', 2: '委外', 3: '民營' }, pm = new Map(parks.map(p => [p.CarParkID, p]));
+  const ageH = a => (Date.now() - new Date(a.DataCollectTime)) / 3600e3;
+  const bucket = h => !Number.isFinite(h) ? '無時間' : h < 0.5 ? '<30分' : h < 2 ? '<2時' : h < 6 ? '<6時' : h < 24 ? '<1天' : h < 168 ? '<7天' : '>7天';
+  const hist = {};
+  for (const a of avail) { const k = kindOf[pm.get(a.CarParkID)?.OperationType] || '名單外', b = bucket(ageH(a)); (hist[k] ||= {})[b] = (hist[k][b] || 0) + 1; }
+  console.log('  車位採集時間分布：', JSON.stringify(hist));
+  const old = avail.filter(a => !(ageH(a) < 2) && pm.get(a.CarParkID)?.OperationType !== 3);
+  console.log(`  公有／委外、超過 2 小時沒更新的 ${old.length} 個：`);
+  for (const a of old.sort((x, y) => ageH(y) - ageH(x)).slice(0, 80)) { const car = (a.Availabilities || []).find(s => s.SpaceType === 1); console.log(`    ${str(a.CarParkName)} ${car ? car.AvailableSpaces + '/' + car.NumberOfSpaces : '-'} ${a.DataCollectTime}`); }
+  const stat = {}; for (const a of avail) { const k = `Service=${a.ServiceStatus} Full=${a.FullStatus} Charge=${a.ChargeStatus}`; stat[k] = (stat[k] || 0) + 1; }
+  console.log('  狀態欄位分布：', JSON.stringify(stat));
   if (avail[0]) console.log('  車位範例：', JSON.stringify(avail[0]).slice(0, 400));
   // 依 OperationType 統計有即時車位的比例
   const byOp = {}; const av = new Set(avail.filter(a => (a.Availabilities || []).some(s => s.SpaceType === 1)).map(a => a.CarParkID));
