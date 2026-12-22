@@ -106,3 +106,4 @@ main { padding: 4px 12px 24px; max-width: 720px; margin: 0 auto; }
 .rules h3 { font-size: 15px; margin: 12px 0 4px; color: var(--yellow); }
 .rules-note { font-size: 13px; color: var(--sub); margin: 8px 0 0; }
 .status .hint { margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(10, 132, 255, .12); border-left: 3px solid var(--blue); color: #9ccaff; font-size: 14px; line-height: 1.5; }
+.hint .linkbtn, .status .linkbtn { text-decoration: underline; text-align: left; }

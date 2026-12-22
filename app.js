@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.3.4';
+const APP_VERSION = '2.4.0';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,14 +10,21 @@ const S = {
   data: null,   // { updated, source, lots: [...] }
   origin: null, // { lat, lng, label }
   shown: PAGE,
+  act: 0,       // 每次按定位、搜尋、清除就加一；慢回來的舊結果就不採用
   showPrivate: false, // 是否列出民營停車場：每次打開都預設不列出，按了才列出
 };
 
+// 連線太久沒回應就當作失敗，避免畫面一直停在「更新中…」
+const timeout = ms => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
+
 // ---------- 資料 ----------
 async function loadData() {
-  const r = await fetch('data/parking.json?t=' + Date.now(), { cache: 'no-store' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  S.data = await r.json();
+  try {
+    const r = await fetch('data/parking.json?t=' + Date.now(), { cache: 'no-store', signal: timeout(30_000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    S.data = await r.json();
+    S.loadErr = false;
+  } catch (e) { S.loadErr = true; throw e; }
   renderMeta();
 }
 
@@ -39,7 +46,7 @@ function distM(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
-const fmtDist = m => m < 1000 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} 公里`;
+const fmtDist = m => m < 995 ? `${Math.round(m / 10) * 10} 公尺` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} 公里`;
 
 // ---------- 開車／步行距離（Google Routes API：Compute Route Matrix） ----------
 // 先用直線距離挑出最近的一批，再向 Google 算路線距離與時間，依路線距離重新排序。
@@ -67,6 +74,7 @@ async function computeRoutes(anchor, lots, mode) {
       'x-goog-fieldmask': 'originIndex,destinationIndex,distanceMeters,duration,condition',
     },
     body: JSON.stringify(body),
+    signal: timeout(15_000),
   });
   if (!r.ok) throw new Error('Routes HTTP ' + r.status);
   return r.json();
@@ -100,7 +108,10 @@ function ensureRoutes(mode, anchor, pool) {
   });
   return true;
 }
-const fmtDur = s => s < 3600 ? `${Math.max(1, Math.round(s / 60))} 分` : `${Math.floor(s / 3600)} 小時 ${Math.round((s % 3600) / 60)} 分`;
+const fmtDur = s => {
+  const min = Math.max(1, Math.round(s / 60));
+  return min < 60 ? `${min} 分` : `${Math.floor(min / 60)} 小時${min % 60 ? ` ${min % 60} 分` : ''}`;
+};
 
 // ---------- 畫面 ----------
 function setStatus(html) { $('#status').innerHTML = html; }
@@ -118,14 +129,23 @@ function perkTag(lot) {
 
 // ---------- 即時更新單一停車場車位（台灣機房的 parking-live 服務，見 live/） ----------
 const LIVE_URL = ((window.APP_CONFIG && window.APP_CONFIG.liveUrl) || '').replace(/\/$/, '');
-const LIVE = new Map(); // id → { avail, total, time, at, busy, err }
+const LIVE = new Map(); // id → { avail, total, t, at, busy, err }；t＝停車場回報的時間（秒）
 const hhmmOf = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+// 停車場回報的車位數有多舊。超過 12 小時就不當即時資料；超過 2 小時標出時間
+const ageH = t => t ? (Date.now() / 1000 - t) / 3600 : 0;
+const isOld = t => ageH(t) > 12;
+function whenOf(t) {
+  const d = new Date(t * 1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return hhmmOf(d);
+  return `${d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '/'}${d.getMonth() + 1}/${d.getDate()}${ageH(t) < 48 ? ' ' + hhmmOf(d) : ''}`;
+}
 
 function refreshHtml(lot) {
   if (!LIVE_URL || !String(lot.id).startsWith('tdx:')) return '';
   const st = LIVE.get(lot.id) || {};
   const note = st.busy ? '更新中…' : st.err ? `<span class="err">${esc(st.err)}</span>`
-    : st.at ? `已更新（${st.time ? hhmmOf(new Date(st.time)) + ' 的資料' : hhmmOf(st.at)}）` : '';
+    : !liveNewer(lot) ? '' : isOld(st.t) ? '停車場沒有回報新的車位數' : `已更新（${st.t ? whenOf(st.t) + ' 的資料' : hhmmOf(st.at)}）`;
   return `<button class="refresh" data-refresh="${esc(lot.id)}" ${st.busy ? 'disabled' : ''}>
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
       更新車位</button>${note ? `<span class="live-note">${note}</span>` : ''}`;
@@ -135,13 +155,13 @@ async function refreshLot(id) {
   const st = { ...(LIVE.get(id) || {}), busy: true, err: '' };
   LIVE.set(id, st); render();
   try {
-    const r = await fetch(`${LIVE_URL}/avail?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
+    const r = await fetch(`${LIVE_URL}/avail?id=${encodeURIComponent(id)}`, { cache: 'no-store', signal: timeout(30_000) });
     // 400：舊版服務還不認得其他縣市的停車場代碼
     if (r.status === 400) { LIVE.set(id, { ...st, busy: false, err: '這個停車場暫時無法即時更新' }); render(); return; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) { LIVE.set(id, { ...st, busy: false, err: '這個停車場沒有提供即時車位' }); render(); return; }
     if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-    LIVE.set(id, { avail: j.avail, total: j.total, time: j.time, at: new Date() });
+    LIVE.set(id, { avail: j.avail, total: j.total, t: Math.floor(Date.parse(j.time) / 1000) || null, at: new Date() });
   } catch (e) {
     console.warn(e);
     // 即時查詢失敗（例如交通部暫時擋連線）：改抓網站上最新的整批資料（約 1～2 小時更新一次）
@@ -160,16 +180,23 @@ async function refreshLot(id) {
 function liveNewer(lot) {
   const v = LIVE.get(lot.id);
   if (!v?.at) return false;
+  if (v.t && lot.t) return v.t >= lot.t;
   return !S.data?.updated || v.at >= new Date(S.data.updated);
 }
 
 function availHtml(lot) {
+  if (liveNewer(lot)) { const v = LIVE.get(lot.id); lot = { ...lot, avail: v.avail, total: v.total ?? lot.total, t: v.t }; }
   if (lot.avail === null || lot.avail === undefined || lot.avail < 0) return '<span class="avail na">剩餘車位：無即時資料</span>';
-  // 剩餘比總車位還多：停車場的計數器有問題，數字不可信
+  if (!lot.avail && !lot.total) return '<span class="avail na">剩餘車位：無即時資料</span>'; // 0/0：沒有真的在回報
+  // 停車場很久沒回報了：舊數字不能當現在的車位
+  if (isOld(lot.t)) return `<span class="avail na">剩餘車位：無即時資料<small>（停在 ${whenOf(lot.t)}）</small></span>`;
+  // 剩餘比總車位多一點點（進出計數的誤差）當作全空；多很多表示停車場的計數器有問題，數字不可信
+  if (lot.total && lot.avail > lot.total && lot.avail <= lot.total * 1.05 + 1) lot = { ...lot, avail: lot.total };
   if (lot.total && lot.avail > lot.total) return '<span class="avail na">剩餘車位：資料異常，請以現場為準</span>';
   const cls = lot.avail === 0 ? 'full' : (lot.avail <= 5 || (lot.total && lot.avail / lot.total < 0.1)) ? 'low' : 'ok';
   const label = lot.avail === 0 ? '已滿' : `剩 ${lot.avail}`;
-  return `<span class="avail ${cls}">${label}${lot.total ? `<small>/ ${lot.total} 格</small>` : '<small>格</small>'}</span>`;
+  const when = ageH(lot.t) > 2 ? `<small>（${whenOf(lot.t)} 回報）</small>` : '';
+  return `<span class="avail ${cls}">${label}${lot.total ? `<small>/ ${lot.total} 格</small>` : lot.avail ? '<small>格</small>' : ''}${when}</span>`;
 }
 
 function navLinks(lot) {
@@ -201,7 +228,7 @@ function lotCard(lot) {
       <div class="lot-dist">${distHtml(lot)}</div>
     </div>
     ${lot.area ? `<div class="area">${esc(lot.area)}</div>` : ''}
-    <div class="lot-row">${availHtml(liveNewer(lot) ? { ...lot, ...LIVE.get(lot.id) } : lot)} ${kind} ${perkTag(lot)}</div>
+    <div class="lot-row">${availHtml(lot)} ${kind} ${perkTag(lot)}</div>
     ${refreshHtml(lot) ? `<div class="live-row">${refreshHtml(lot)}</div>` : ''}
     ${lot.address ? `<div class="fee">${esc(lot.address)}</div>` : ''}
     <div class="fee clamp" data-act="expand">${fee}</div>
@@ -219,7 +246,12 @@ function lotCard(lot) {
 
 function render() {
   const list = $('#list');
-  if (!S.data) { list.innerHTML = ''; return; }
+  if (!S.data) {
+    list.innerHTML = '';
+    setStatus(S.loadErr ? '<span class="err">停車場資料讀取失敗。</span> <button class="linkbtn" data-act="retry">再試一次</button>' : '讀取停車場資料…');
+    return;
+  }
+  const picking = !$('#cands').hidden; // 正在選目的地：別蓋掉「請選擇目的地」
   if (!S.origin) {
     setStatus('按「用我的位置」或輸入目的地，列出附近的公有停車場。');
     list.innerHTML = '';
@@ -237,7 +269,9 @@ function render() {
   const primary = isMe(S.origin) ? 'DRIVE' : 'WALK';
   const okMain = ensureRoutes(primary, S.origin, pool);
   // 搜尋目的地時，如果知道你的位置，另外算從你這裡開車過去多遠（只顯示，不影響排序）
-  const meAnchor = !isMe(S.origin) && S.me && distM(S.me, S.origin) > 300 ? S.me : null;
+  // 你的位置可能已經變了（S.locStale）就不算，免得拿舊位置當現在的位置
+  const meOk = S.me && !S.locStale;
+  const meAnchor = !isMe(S.origin) && meOk && distM(S.me, S.origin) > 300 ? S.me : null;
   const okDrive = !isMe(S.origin) && ensureRoutes('DRIVE', meAnchor, pool);
   const useRoute = okMain && !routeDown();
   const calcing = useRoute && pool.some(l => ROUTE[primary].pending.has(l.id));
@@ -254,8 +288,8 @@ function render() {
   const stale = isMe(S.origin) && S.locStale ? '<div class="hint">📍 位置可能已改變，按「用我的位置」更新</div>' : '';
   const hint = !GOOGLE_KEY || routeDown() ? ''
     : isMe(S.origin) ? '💡 搜尋目的地，可同時看：<br>🚗 從你這裡開到停車場<br>🚶 停好車走到目的地'
-    : `🚗 開車：你現在的位置 → 停車場<br>🚶 步行：停車場 → ${esc(S.origin.label)}${S.me ? '' : '<br>（允許定位才會顯示開車距離）'}`;
-  setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${stale}${hint ? `<div class="hint">${hint}</div>` : ''}`);
+    : `🚗 開車：你現在的位置 → 停車場<br>🚶 步行：停車場 → ${esc(S.origin.label)}${meOk ? '' : `<br>${S.locErr ? esc(S.locErr) + '<br>' : ''}<button class="linkbtn" data-act="findme">${S.me ? '位置可能已改變，點這裡更新開車距離' : '點這裡允許定位，才會顯示開車距離'}</button>`}`;
+  if (!picking) setStatus(`離 <b>${esc(S.origin.label)}</b> 最近的${S.showPrivate ? '' : '公有'}停車場（${how}）${stale}${hint ? `<div class="hint">${hint}</div>` : ''}`);
   const shown = pool.slice(0, S.shown);
   list.innerHTML = shown.map(lotCard).join('') +
     (near.length > S.shown ? `<button class="more" id="btn-more">再顯示 ${Math.min(PAGE, near.length - S.shown)} 個</button>` : '');
@@ -263,14 +297,18 @@ function render() {
   if (more) more.onclick = () => { S.shown += PAGE; render(); };
 }
 
+const LOC_FRESH = 5 * 60_000; // 定位超過 5 分鐘就當作可能已經移動
+const locOld = () => Date.now() - (S.meAt || 0) > LOC_FRESH;
+const saveOrigin = () => { try { localStorage.setItem('origin', JSON.stringify(isMe(S.origin) ? { ...S.origin, at: S.meAt } : S.origin)); } catch {} };
 function setOrigin(o, noScroll = false) {
+  if (!isMe(o) && S.me && locOld()) S.locStale = true;
   S.origin = o;
   ROUTE.failedAt = 0; // 換起點就重新試算路線距離
   S.shown = PAGE;
-  try { localStorage.setItem('origin', JSON.stringify(o)); } catch {}
+  saveOrigin();
   $('#cands').hidden = true;
   render();
-  if (!isMe(o)) findMe(!S.me); // 還沒有你的位置才問；有的話只在已允許時悄悄更新
+  if (!isMe(o) && (!S.me || S.locStale)) findMe(true); // 沒有你的位置、或位置太舊才重新定位
   if (typeof syncDest === 'function') syncDest();
   if (!noScroll) window.scrollTo({ top: $('#status').offsetTop - 80, behavior: 'smooth' });
 }
@@ -294,31 +332,46 @@ async function geoGranted() {
   try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted'; }
   catch { return false; }
 }
-// 搜尋目的地時悄悄取得你的位置，用來算「從你這裡開車過去多遠」；沒權限就算了
+const GEO_DENIED = '沒有定位權限：請到「設定 → 隱私權 → 定位服務」允許 Safari 使用位置';
+function gotMe(p) {
+  S.me = { lat: p.coords.latitude, lng: p.coords.longitude };
+  S.meAt = Date.now(); S.locStale = false; S.locErr = '';
+}
+// 搜尋目的地時取得你的位置，用來算「從你這裡開車過去多遠」；沒權限就算了
 // ask：你剛按了搜尋（自己的操作）才可以跳出詢問；重新打開 App 時只在已允許時悄悄抓
 async function findMe(ask = false) {
-  if (!navigator.geolocation || !GOOGLE_KEY || (!ask && !(await geoGranted()))) return;
+  if (!navigator.geolocation || !GOOGLE_KEY) return;
+  if (!ask && !(await geoGranted())) { if (S.me) S.locStale = true; render(); return; }
   navigator.geolocation.getCurrentPosition(
-    p => { S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; render(); },
-    () => {},
-    { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
+    p => { gotMe(p); render(); },
+    e => { if (S.me && locOld()) S.locStale = true; if (ask) S.locErr = e.code === 1 ? GEO_DENIED : ''; render(); },
+    { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 },
   );
 }
 // quiet：自動重新定位（開 App、回到 App 時），移動不到 100 公尺就不重畫，也不捲動畫面
 async function locate(quiet = false) {
-  if (quiet && !(await geoGranted())) { S.locStale = true; render(); return; }
-  if (!navigator.geolocation) { setStatus('<span class="err">這個瀏覽器不支援定位，請改輸入目的地。</span>'); return; }
-  if (!quiet) setStatus('定位中…');
+  const act = quiet ? S.act : ++S.act;
+  if (quiet && !(await geoGranted())) { S.locStale = locOld(); render(); return; }
+  if (!navigator.geolocation) { if (!quiet) setStatus('<span class="err">這個瀏覽器不支援定位，請改輸入目的地。</span>'); return; }
+  if (!quiet) { $('#cands').hidden = true; setStatus('定位中…'); }
   navigator.geolocation.getCurrentPosition(
     p => {
+      const wasStale = S.locStale;
       const moved = !S.me || distM(S.me, { lat: p.coords.latitude, lng: p.coords.longitude }) > 100;
-      S.me = { lat: p.coords.latitude, lng: p.coords.longitude }; S.meAt = Date.now(); S.locStale = false;
-      if (quiet && !moved && isMe(S.origin)) return;
-      if (quiet && !isMe(S.origin)) return; // 期間改成搜尋目的地了
+      gotMe(p);
+      if (act !== S.act || (quiet && !isMe(S.origin))) { // 等定位時你已經改做別的（例如搜尋目的地）
+        if (isMe(S.origin)) { S.origin = { ...S.me, label: '目前位置' }; saveOrigin(); }
+        render(); return;
+      }
+      if (quiet && !moved) { saveOrigin(); if (wasStale) render(); return; }
       setOrigin({ ...S.me, label: '目前位置' }, quiet);
     },
-    e => quiet ? render() : setStatus(`<span class="err">${e.code === 1 ? '沒有定位權限：請到「設定 → 隱私權 → 定位服務」允許 Safari 使用位置，或改輸入目的地。' : '定位失敗，請再試一次或改輸入目的地。'}</span>`),
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    e => {
+      if (act !== S.act) return;
+      if (quiet) { S.locStale = locOld(); render(); return; }
+      setStatus(`<span class="err">${e.code === 1 ? GEO_DENIED + '，或改輸入目的地。' : '定位失敗，請再試一次或改輸入目的地。'}</span>`);
+    },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: quiet ? 60000 : 0 },
   );
 }
 
@@ -341,6 +394,7 @@ async function googleSearch(q) {
       textQuery: q, languageCode: 'zh-TW', regionCode: 'TW', pageSize: 8,
       locationBias: { circle: { center: { latitude: bias.lat, longitude: bias.lng }, radius: 50000 } },
     }),
+    signal: timeout(12_000),
   });
   if (!r.ok) throw new Error('Google HTTP ' + r.status);
   const j = await r.json();
@@ -357,7 +411,7 @@ async function osmSearch(q) {
     q, format: 'jsonv2', limit: '6', countrycodes: 'tw', 'accept-language': 'zh-TW',
     viewbox: '119.9,25.35,122.1,22.8', bounded: '1', // 台灣本島北中南
   });
-  const r = await fetch(u);
+  const r = await fetch(u, { signal: timeout(12_000) });
   if (!r.ok) return [];
   return (await r.json()).map(x => {
     const parts = x.display_name.split(',').map(s => s.trim());
@@ -368,10 +422,13 @@ async function osmSearch(q) {
 async function searchDest(q) {
   q = q.trim();
   if (!q) return;
+  const act = ++S.act;
+  $('#cands').hidden = true;
   setStatus('搜尋中…');
   let found = [];
   if (GOOGLE_KEY) { try { found = await googleSearch(q); } catch (e) { console.warn(e); } }
   if (!found.length) { try { found = await osmSearch(q); } catch {} }
+  if (act !== S.act) return; // 等結果時又按了別的
   const lots = [];
   for (const l of S.data?.lots || []) {
     if (l.name.includes(q) || (l.area || '').includes(q)) lots.push({ lat: l.lat, lng: l.lng, label: l.name, sub: `停車場 · ${l.area || ''}` });
@@ -434,11 +491,12 @@ const syncDest = () => { destInput.value = S.origin && !isMe(S.origin) ? S.origi
 clearBtn.onclick = () => {
   destInput.value = '';
   $('#cands').hidden = true;
+  S.act++;
   if (S.origin && S.origin.label !== '目前位置') {
     S.origin = null;
     try { localStorage.removeItem('origin'); } catch {}
-    render();
   }
+  render();
   syncClear();
   destInput.focus();
 };
@@ -447,24 +505,32 @@ $('#list').onclick = e => { const rf = e.target.closest('[data-refresh]'); if (r
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   checkNewVersion();
-  // 用「目前位置」、而且上次定位超過 5 分鐘：回到 App 時重新定位
-  if (isMe(S.origin) && Date.now() - (S.meAt || 0) > 5 * 60_000) locate(true);
-  loadData().then(render).catch(() => {});
+  for (const v of LIVE.values()) v.err = ''; // 上次的「更新失敗」訊息不留到現在
+  loadData().then(render, render);
+  if (locOld()) autoLocate();
 });
 
+// 上次定位超過 5 分鐘：開 App、回到 App 時悄悄重新定位（沒允許定位就只提示，不跳出詢問）
+function autoLocate() {
+  if (!S.origin) return;
+  if (isMe(S.origin)) locate(true); else findMe();
+}
+$('#status').onclick = e => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'findme') findMe(true);
+  if (act === 'retry') { S.loadErr = false; render(); loadData().then(render, render); }
+};
+
 (async () => {
-  try { S.origin = JSON.parse(localStorage.getItem('origin')); } catch {}
-  if (S.origin && !isMe(S.origin)) findMe();
-  syncDest();
-  setStatus('讀取停車場資料…');
   try {
-    await loadData();
-  } catch {
-    setStatus('<span class="err">停車場資料讀取失敗，請稍後再試。</span>');
-    return;
-  }
+    const o = JSON.parse(localStorage.getItem('origin'));
+    if (Number.isFinite(o?.lat) && Number.isFinite(o?.lng) && o.label) S.origin = o;
+  } catch {}
+  if (isMe(S.origin)) { S.me = { lat: S.origin.lat, lng: S.origin.lng }; S.meAt = S.origin.at || 0; }
+  syncDest();
   render();
-  // 上次用的是「目前位置」：位置可能已經變了，重新定位一次
-  if (isMe(S.origin)) { S.me = { lat: S.origin.lat, lng: S.origin.lng }; locate(true); }
+  try { await loadData(); } catch {}
+  render();
+  autoLocate();
   checkNewVersion();
 })();

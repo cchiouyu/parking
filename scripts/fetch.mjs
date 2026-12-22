@@ -34,6 +34,12 @@ const num = v => {
   const n = Number(String(v).replace(/,/g, '').trim());
   return Number.isFinite(n) ? n : null;
 };
+// 採集時間 → 秒數（網頁用來判斷這個車位數是不是早就沒在更新）
+const epoch = v => { const n = Date.parse(v || ''); return Number.isFinite(n) ? Math.floor(n / 1000) : null; };
+// 只收月租、不能臨時停車的停車場不列出（收費說明只有月租、沒有任何計時／計次／當日收費）
+const monthlyOnly = fee => /月租|月票|月繳|元\/月/.test(fee || '') && !/時|次|免費|元\/日|分|臨停|hr/i.test(fee);
+// 不是給小客車臨時停的
+const NOT_CAR = /(?<!汽)機車|大客車|遊覽車|拖吊|保管場/;
 const str = v => (v && typeof v === 'object' ? (v.Zh_tw ?? v.zh_tw ?? Object.values(v)[0]) : v) ?? '';
 
 // 找出 JSON 裡第一個「物件陣列」（資料有時包在 { data: [...] } 或 { CarParks: [...] } 裡）
@@ -192,13 +198,10 @@ async function fetchTdx() {
   try { token = await tdxToken(); } catch (e) { log('TDX 取得權杖失敗：', e.message); return null; }
   if (!token) { log('沒有設定 TDX_CLIENT_ID／TDX_CLIENT_SECRET，略過 TDX'); return null; }
   try {
-    const parks = await tdx(token, 'CarPark');
+    const parks = await tdxRetry(token, 'CarPark', 'Taichung');
     let avail = [];
-    // 連續請求容易被 TDX 回 429（太頻繁）：間隔一下，失敗再等 15 秒重試一次
-    for (let i = 0; i < 2 && !avail.length; i++) {
-      await new Promise(r => setTimeout(r, i ? 15000 : 3000));
-      try { avail = await tdx(token, 'ParkingAvailability'); } catch (e) { log('TDX 剩餘車位失敗：', e.message); }
-    }
+    await sleep(3000); // 連續請求容易被 TDX 回 429（太頻繁）
+    try { avail = await tdxRetry(token, 'ParkingAvailability', 'Taichung'); } catch (e) { log('TDX 剩餘車位失敗：', e.message); }
     log(`TDX：停車場 ${parks.length} 筆、剩餘車位 ${avail.length} 筆`);
     if (parks[0]) log('TDX 停車場欄位：', Object.keys(parks[0]).join(', '));
     // 診斷：各類別的筆數與範例名稱、車位種類、收費範例
@@ -222,7 +225,7 @@ async function fetchTdx() {
       // SpaceType 1＝汽車、2＝機車；只有機車格的停車場不列入
       const carSpace = (a.Availabilities || []).find(s => s.SpaceType === 1);
       const motoOnly = (carSpace && !carSpace.NumberOfSpaces && (a.Availabilities || []).some(s => s.SpaceType === 2 && s.NumberOfSpaces > 0))
-        || /機車P/.test(str(p.CarParkName));
+        || NOT_CAR.test(str(p.CarParkName));
       if (motoOnly) return null;
       // OperationType：1 公有公營、2 公有委外、3 民營（依 TDX 資料實際內容判讀）
       const opKind = { 1: 'public', 2: 'outsourced', 3: 'private' }[Number(p.OperationType)];
@@ -258,18 +261,19 @@ const EXTRA_CITIES = [
 const OPERATOR_BRAND = /TIMES|Times|嘟嘟房|台灣聯通|城市車旅|CITY PARKING|俥亭|博客|管得寬|有限公司|企業社|股份/;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// TDX 偶爾回 429 或空資料：等 15 秒再試一次
+// TDX 常回 429（太頻繁）或空資料：等 15 秒、再等 30 秒，最多試 3 次
 async function tdxRetry(token, path, city) {
   for (let i = 0; ; i++) {
+    const wait = [15, 30][i];
     try {
       const r = await tdx(token, path, city);
-      if (r.length || i) return r;
-      log(`${city} ${path} 回傳 0 筆，15 秒後重試`);
+      if (r.length || !wait) return r;
+      log(`${city} ${path} 回傳 0 筆，${wait} 秒後重試`);
     } catch (e) {
-      if (i) throw e;
-      log(`${city} ${path} 失敗（${e.message}），15 秒後重試`);
+      if (!wait) throw e;
+      log(`${city} ${path} 失敗（${e.message}），${wait} 秒後重試`);
     }
-    await sleep(15000);
+    await sleep(wait * 1000);
   }
 }
 
@@ -289,14 +293,17 @@ async function fetchExtraCity(token, c, ov) {
       const car = carOf(av.get(l.id.split(':').pop()));
       l.avail = car ? num(car.AvailableSpaces) : null;
       l.total = car ? num(car.NumberOfSpaces) : l.total;
+      l.t = car ? epoch(av.get(l.id.split(':').pop()).DataCollectTime) : null;
     }
     log(`${c.label}：停車場名單是空的，沿用舊名單 ${prev.length} 筆並更新車位（有即時車位 ${prev.filter(l => l.avail !== null).length}）`);
     return prev;
   }
   const cov = ov[c.code] || {};
   const lots = [];
+  let monthly = 0;
   const push = (id, name, lat, lng, address, fee, kind) => {
-    if (/(?<!汽)機車|大客車|遊覽車|拖吊|保管場/.test(name) || (cov.exclude || []).includes(name)) return;
+    if (NOT_CAR.test(name) || (cov.exclude || []).includes(name)) return;
+    if (monthlyOnly(fee)) { monthly++; return; }
     const a = av.get(id), car = carOf(a);
     // 只有機車格的停車場不列入
     const moto = (a?.Availabilities || []).find(s => s.SpaceType === 2);
@@ -309,7 +316,7 @@ async function fetchExtraCity(token, c, ov) {
     const town = (address || '').match(c.towns)?.[1] || (name.match(c.towns)?.[1]) || '';
     lots.push({
       id: `tdx:${c.code}:${id}`, name, area: town ? `${town} · ${c.label}` : c.label,
-      lat, lng, avail: car ? num(car.AvailableSpaces) : null, total: car ? num(car.NumberOfSpaces) : null,
+      lat, lng, avail: car ? num(car.AvailableSpaces) : null, total: car ? num(car.NumberOfSpaces) : null, t: car ? epoch(a.DataCollectTime) : null,
       fee: fee && !/^(未知|無|-)$/.test(fee) ? fee : null, address: address || null, kind,
       progressive: false, feeFixed: false, feeSource: fee && !/^(未知|無|-)$/.test(fee) ? 'tdx' : null, city: c.city,
     });
@@ -329,17 +336,31 @@ async function fetchExtraCity(token, c, ov) {
   try { extra = JSON.parse(await readFile('data/extra-lots.json', 'utf8'))[c.code] || []; } catch {}
   const have = new Set(parks.map(p => p.CarParkID));
   for (const e of extra) if (!have.has(e.id)) push(e.id, e.name, e.lat, e.lng, e.address, '', e.kind);
+  if (!avail.length) await keepPrevAvail(lots, c.city, c.label);
   const kinds = {}; for (const l of lots) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
+  log(`${c.label}：略過只收月租的 ${monthly} 個`);
   log(`${c.label}：TDX 停車場 ${parks.length}、剩餘車位 ${avail.length}，輸出 ${lots.length}（${JSON.stringify(kinds)}，有即時車位 ${lots.filter(l => l.avail !== null).length}）`);
   return lots;
 }
 
 // 抓不到時沿用網站上目前的資料，避免某個縣市整個消失
+let prevAll = null;
 async function previousLots(city) {
   try {
-    const j = parseJson(await get('https://cchiouyu.github.io/parking/data/parking.json', { timeout: 20000 }));
-    return (j.lots || []).filter(l => l.city === city);
+    prevAll ??= parseJson(await get('https://cchiouyu.github.io/parking/data/parking.json', { timeout: 20000 })).lots || [];
+    return prevAll.filter(l => l.city === city);
   } catch { return []; }
+}
+// 只有剩餘車位抓不到時：沿用上次的車位數（連同當時的採集時間，網頁會標示是幾點的資料）
+async function keepPrevAvail(lots, city, label) {
+  const prev = new Map((await previousLots(city)).map(l => [l.id, l]));
+  let n = 0;
+  for (const l of lots) {
+    const p = prev.get(l.id);
+    if (l.avail !== null || !p?.t || p.avail === null) continue;
+    l.avail = p.avail; l.total ??= p.total; l.t = p.t; n++;
+  }
+  log(`${label}：剩餘車位抓不到，沿用上次的車位數 ${n} 個`);
 }
 
 // ---------- 主程式 ----------
@@ -360,18 +381,19 @@ async function main() {
         if (!m) continue;
         l.fee ??= m.fee; l.address ??= m.address; l.isPublic ??= m.isPublic; l.opKind ??= m.opKind;
         l.opText = [l.opText, m.opText].filter(Boolean).join(' ');
-        if (l.avail === null) { l.avail = m.avail; l.total ??= m.total; }
+        if (l.avail === null) { l.avail = m.avail; l.total ??= m.total; l.updated = m.updated; }
       }
       source += '＋交通部 TDX';
     }
   } else if (td?.length) {
     lots = td; source = '交通部 TDX';
-  } else {
-    throw new Error('所有資料來源都失敗');
+  } else { // 台中抓不到：沿用網站上的台中資料，其他縣市照常更新
+    lots = []; source = '交通部 TDX';
   }
 
   const out = [];
   const seen = new Set();
+  let monthly = 0;
   for (const l of lots) l.kind = classify(l, ov);
   // 停車管理處收費表（比 TDX 收費說明新）：抓不到時用 repo 裡的快照 data/official-fees.json
   let official = null, officialFrom = '';
@@ -425,13 +447,14 @@ async function main() {
     const key = l.id + '|' + l.name;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (!l.feeFixed && monthlyOnly(l.fee)) { monthly++; continue; }
     // TDX 名稱格式「北區-交通局-育強P」：拆成 區、管理單位、名稱
     const parts = l.name.split('-');
     const short = parts.length >= 3 ? parts.slice(2).join('-') : l.name;
     out.push({
       id: l.id, name: short.replace(/P(?=$|[(（])/, '停車場'),
       area: parts.length >= 3 ? `${parts[0]} · ${parts[1]}` : null, lat: l.lat, lng: l.lng,
-      avail: l.avail, total: l.total,
+      avail: l.avail, total: l.total, t: l.avail === null ? null : epoch(l.updated),
       fee: l.fee || null, address: l.address || null,
       kind, // public | outsourced | private | unknown
       progressive: /累進/.test(l.fee || ''),
@@ -440,18 +463,25 @@ async function main() {
     });
   }
   for (const l of out) l.city = 'taichung';
+  log(`臺中市：略過只收月租的 ${monthly} 個`);
+  if (!out.length) { out.push(...await previousLots('taichung')); log(`臺中市：抓不到，沿用網站上的舊資料 ${out.length} 筆`); }
+  else if (!out.some(l => l.avail !== null)) await keepPrevAvail(out, 'taichung', '臺中市');
   // 其他縣市
   let token = null;
   try { token = await tdxToken(); } catch (e) { log('TDX 取得權杖失敗：', e.message); }
+  let fresh = lots.length ? 1 : 0; // 這次真的有抓到新資料的縣市數
   for (const c of EXTRA_CITIES) {
     let lots = [];
     if (token) {
       await sleep(6000);
       try { lots = await fetchExtraCity(token, c, ov); } catch (e) { log(`${c.label} 失敗：`, e.message); }
     }
+    if (lots.length) fresh++;
     if (!lots.length) { lots = await previousLots(c.city); log(`${c.label}：沿用網站上的舊資料 ${lots.length} 筆`); }
     out.push(...lots);
   }
+  // 全部都沒抓到新資料：不輸出，讓網站維持舊檔案和舊的更新時間
+  if (!fresh) throw new Error('所有資料來源都失敗');
   log(`輸出 ${out.length} 筆（其中民營 ${out.filter(l => l.kind === 'private').length} 筆）`);
   if (!out.length) throw new Error('整理後沒有任何停車場');
   const kinds = {}; for (const l of out) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
