@@ -199,11 +199,11 @@ async function tdx(token, path, city = 'Taichung') {
     { headers: { authorization: `Bearer ${token}`, 'accept-encoding': 'br,gzip' } }));
   return findRecords(j) || [];
 }
-// 多久抓一次剩餘車位（小時）；半夜 0～6 點改 3 小時一次。停車場名單一天抓一次
+// 多久抓一次剩餘車位（小時）；半夜 0～8 點不自動抓（網頁上的「更新車位」照樣可用）。停車場名單一天抓一次
 const EVERY_H = { taichung: 1, yilan: 1, taipei: 2, tainan: 2 };
 const LIST_H = 24;
 const taipeiHour = () => (new Date().getUTCHours() + 8) % 24;
-const everyH = city => taipeiHour() < 6 ? 3 : EVERY_H[city];
+const night = () => taipeiHour() < 8;
 async function fetchTdx() {
   let token;
   try { token = await tdxToken(); } catch (e) { log('TDX 取得權杖失敗：', e.message); return null; }
@@ -492,9 +492,9 @@ async function main() {
   for (const c of [{ code: 'Taichung', city: 'taichung', label: '臺中市' }, ...EXTRA_CITIES]) {
     const old = await previousLots(c.city);
     // 名單到期：每輪最多更新一個縣市（分散請求）；從沒抓過的一定要抓
-    const needList = full || !old.length || !listAt[c.city] || (!listDone && hours(listAt[c.city]) > LIST_H);
+    const needList = full || !old.length || !listAt[c.city] || (!night() && !listDone && hours(listAt[c.city]) > LIST_H);
     // GitHub 排程不準時，提早 15 分鐘就算到期
-    const needAvail = needList || hours(availAt[c.city]) > everyH(c.city) - 0.25;
+    const needAvail = needList || (!night() && hours(availAt[c.city]) > EVERY_H[c.city] - 0.25);
     let r = null;
     if (needAvail) {
       try { token ??= await tdxToken(); } catch (e) { log('TDX 取得權杖失敗：', e.message); }

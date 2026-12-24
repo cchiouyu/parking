@@ -3,7 +3,8 @@ name: 更新停車資料並發布
 on:
   schedule:
     # 每 15 分鐘觸發一次（GitHub 實際上約 1 小時才跑一次）；各縣市多久抓一次由 scripts/fetch.mjs 的 EVERY_H 決定
-    - cron: '7,22,37,52 * * * *'
+    # 時間是 UTC：0～15 點＝台灣 8～24 點；半夜不更新，節省 TDX 點數
+    - cron: '7,22,37,52 0-15 * * *'
   push:
     branches: [main]
   workflow_dispatch: # 可在 Actions 頁面手動執行
