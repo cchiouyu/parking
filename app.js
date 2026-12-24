@@ -1,6 +1,6 @@
 // 公有停車場
 // App 版本：每次推上去都要加一，並同步更新 version.json；頁面底部會顯示，用來確認手機上開的是不是最新版
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.4.1';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,10 +28,13 @@ async function loadData() {
   renderMeta();
 }
 
+// 各縣市更新時間不同：用你正在看的縣市的時間
+const dataAt = city => new Date(S.data.availAt?.[city] ? S.data.availAt[city] * 1000 : S.data.updated);
+
 function renderMeta() {
   const d = S.data;
   if (!d) return;
-  const t = new Date(d.updated);
+  const t = dataAt(S.city);
   const p = n => String(n).padStart(2, '0');
   $('#meta').innerHTML = `車位資料更新於 ${t.getMonth() + 1}/${t.getDate()} ${p(t.getHours())}:${p(t.getMinutes())}（${esc(d.source)}）· <button class="linkbtn" id="btn-reload">重新整理</button>`;
   $('#btn-reload').onclick = async () => {
@@ -168,7 +171,7 @@ async function refreshLot(id) {
     let msg = '更新失敗，請稍後再試';
     try {
       await loadData();
-      const t = new Date(S.data.updated);
+      const t = dataAt(S.data.lots.find(l => l.id === id)?.city);
       msg = `即時查詢暫時失敗，改顯示 ${hhmmOf(t)} 的資料`;
     } catch {}
     LIVE.set(id, { ...st, busy: false, err: msg });
@@ -181,7 +184,7 @@ function liveNewer(lot) {
   const v = LIVE.get(lot.id);
   if (!v?.at) return false;
   if (v.t && lot.t) return v.t >= lot.t;
-  return !S.data?.updated || v.at >= new Date(S.data.updated);
+  return !S.data?.updated || v.at >= dataAt(lot.city);
 }
 
 function availHtml(lot) {
@@ -264,6 +267,7 @@ function render() {
     list.innerHTML = '';
     return;
   }
+  if (S.city !== near[0].city) { S.city = near[0].city; renderMeta(); }
   // 直線最近的一批（多抓 5 個，避免直線稍遠但路線較近的被漏掉）再依開車／步行距離排序
   const pool = near.slice(0, S.shown + 5);
   const primary = isMe(S.origin) ? 'DRIVE' : 'WALK';

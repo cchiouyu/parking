@@ -2,7 +2,7 @@ name: 更新停車資料並發布
 
 on:
   schedule:
-    # 每 15 分鐘（GitHub 排程實際上常延遲幾分鐘）
+    # 每 15 分鐘觸發一次（GitHub 實際上約 1 小時才跑一次）；各縣市多久抓一次由 scripts/fetch.mjs 的 EVERY_H 決定
     - cron: '7,22,37,52 * * * *'
   push:
     branches: [main]
@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # 要比對這次改了哪些檔案
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -41,7 +43,10 @@ jobs:
       - name: 抓取停車場與剩餘車位
         id: fetch
         continue-on-error: true
-        run: node scripts/fetch.mjs site/data
+        # TDX 免費額度每月只有 3 點：平常只更新車位；改了整理程式、資料，或手動執行時才全部重抓
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { [ "$GITHUB_EVENT_NAME" = push ] && git diff --name-only HEAD~1 HEAD | grep -qE '^(scripts/f|data/)'; }; then export FULL=1; fi
+          node scripts/fetch.mjs site/data
         env:
           # 台灣機房代抓服務（movie 專案的 relay/），市府主機擋國外連線時使用；沒設定就略過
           RELAY_URL: ${{ secrets.RELAY_URL }}
@@ -60,7 +65,8 @@ jobs:
             echo "::error::抓取失敗，也沒有舊資料可沿用；請設定 TDX 金鑰或代抓服務（見 README）"
           fi
       - name: 檢查即時車位服務
-        if: env.LIVE_URL != ''
+        # 會用掉 1 次 TDX 查詢，定時更新不檢查
+        if: github.event_name != 'schedule' && env.LIVE_URL != ''
         continue-on-error: true
         env:
           LIVE_URL: ${{ secrets.LIVE_URL }}
