@@ -22,9 +22,9 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
       - run: node scripts/probe.mjs ${{ inputs.cities }}
         env:
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
@@ -35,5 +35,5 @@ jobs:
           LIVECHECK: ${{ inputs.livecheck }}
           LIVE_URL: ${{ secrets.LIVE_URL }}
           GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with: { name: probe, path: probe/, retention-days: 3 }

@@ -23,10 +23,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 2 # 要比對這次改了哪些檔案
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: 準備網站檔案
@@ -49,9 +49,6 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { [ "$GITHUB_EVENT_NAME" = push ] && git diff --name-only HEAD~1 HEAD | grep -qE '^(scripts/f|data/)'; }; then export FULL=1; fi
           node scripts/fetch.mjs site/data
         env:
-          # 台灣機房代抓服務（movie 專案的 relay/），市府主機擋國外連線時使用；沒設定就略過
-          RELAY_URL: ${{ secrets.RELAY_URL }}
-          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
           # 交通部 TDX 金鑰（免費申請）；沒設定就略過
           TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
           TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
@@ -63,7 +60,7 @@ jobs:
             echo "::warning::本次抓取失敗，沿用線上舊資料"
           else
             # 網頁照常發布，頁面會顯示「資料讀取失敗」
-            echo "::error::抓取失敗，也沒有舊資料可沿用；請設定 TDX 金鑰或代抓服務（見 README）"
+            echo "::error::抓取失敗，也沒有舊資料可沿用；請設定 TDX 金鑰（見 README）"
           fi
       - name: 檢查即時車位服務
         # 會用掉 1 次 TDX 查詢，定時更新不檢查
@@ -94,7 +91,7 @@ jobs:
           curl -s -m 30 -o /dev/null -w "HTTP %{http_code}\n" -X POST https://places.googleapis.com/v1/places:searchText \
             -H 'content-type: application/json' -H "x-goog-api-key: $K" -H 'Referer: https://cchiouyu.github.io/parking/' \
             -H 'x-goog-fieldmask: places.displayName' -d '{"textQuery":"臺中市政府","pageSize":1}'
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
@@ -106,4 +103,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

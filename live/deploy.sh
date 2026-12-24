@@ -78,7 +78,7 @@ URL=$(gcloud run services describe parking-live --region asia-east1 --format='va
 
 echo "== 測試"
 curl -s "$URL/health"; echo
-curl -s "$URL/avail?id=01P0C0001E"; echo
+curl -s -H 'Origin: https://cchiouyu.github.io' "$URL/avail?id=01P0C0001E"; echo
 echo
 echo "=============================================="
 echo "完成！如果 GitHub 已經存過 LIVE_URL 就不用再改。第一次部署請把下面的網址存到 GitHub："

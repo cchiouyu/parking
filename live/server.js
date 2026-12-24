@@ -3,7 +3,10 @@
 //   GET /avail?id=<CarParkID>              → 台中 { id, avail, total, time }
 //   GET /avail?id=tdx:YilanCounty:<ID>     → 其他縣市
 //   GET /health                → ok
-// 為了不頻繁打 TDX：每個縣市整份剩餘車位快取 60 秒，所有人共用
+// TDX 免費會員每月只有 3 點，和網站的定時更新共用，所以：
+//   - 只回應自己的網頁（檢查 Origin）
+//   - 每個縣市整份剩餘車位快取 3 分鐘，所有人共用
+//   - 每天最多向 TDX 查 DAILY_MAX 次（台灣時間換日），用完就回錯誤，網頁會改用網站上的資料
 const CITIES = ['Taichung', 'Taipei', 'Tainan', 'YilanCounty'];
 import http from 'node:http';
 
@@ -11,7 +14,17 @@ const clean = v => String(v || '').replace(/[\s"']/g, '');
 const ID = clean(process.env.TDX_CLIENT_ID), SECRET = clean(process.env.TDX_CLIENT_SECRET);
 const ORIGINS = (process.env.ALLOW_ORIGINS || 'https://cchiouyu.github.io').split(',').map(s => s.trim());
 const TDX = 'https://tdx.transportdata.tw';
-const CACHE_MS = 60_000;
+const CACHE_MS = 3 * 60_000;
+const DAILY_MAX = Number(process.env.DAILY_MAX) || 60;
+const RETRY_MS = Number(process.env.RETRY_MS) || 12_000;
+
+let day = '', used = 0;
+function spend() {
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  if (today !== day) { day = today; used = 0; }
+  if (used >= DAILY_MAX) throw new Error('今天的即時查詢次數已用完');
+  used++;
+}
 
 let token = null, tokenExp = 0;
 async function getToken() {
@@ -35,15 +48,17 @@ async function availability(city) {
   if (c.map && Date.now() - c.at < CACHE_MS) return c.map;
   if (c.pending) return c.pending;
   c.pending = (async () => {
-    const t = await getToken();
     let r;
-    // TDX 太忙（429）時等一下再試，最多 3 次
-    for (let i = 0; i < 3; i++) {
+    // TDX 每分鐘最多 5 次：被擋（429）時等 12 秒再試一次。權杖失效（401）就換新的再試
+    for (let i = 0; i < 2; i++) {
+      const t = await getToken();
+      spend();
       r = await fetch(`${TDX}/api/basic/v1/Parking/OffStreet/ParkingAvailability/City/${city}?%24format=JSON`, {
-        headers: { authorization: `Bearer ${t}`, 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20000),
+        headers: { authorization: `Bearer ${t}`, 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(12000),
       });
-      if (r.status !== 429) break;
-      await new Promise(res => setTimeout(res, 1500 * (i + 1)));
+      if (r.status === 401) token = null;
+      else if (r.status === 429 && !i) await new Promise(res => setTimeout(res, RETRY_MS));
+      else break;
     }
     if (!r.ok) throw new Error('TDX HTTP ' + r.status);
     const j = await r.json();
@@ -66,21 +81,6 @@ async function availability(city) {
   return c.pending;
 }
 
-const RAW = {
-  // 臺中市路外停車場即時剩餘車位（data.gov.tw 83931）
-  'taichung-avail': 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=4f9c4d26-d826-4277-8f8a-6d2469fe9653',
-};
-const rawCache = new Map();
-async function raw(key, url) {
-  const c = rawCache.get(key);
-  if (c && Date.now() - c.at < CACHE_MS) return c.body;
-  const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (parking-live)' }, signal: AbortSignal.timeout(25000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const body = await r.text();
-  rawCache.set(key, { body, at: Date.now() });
-  return body;
-}
-
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://live');
   const origin = req.headers.origin;
@@ -90,20 +90,8 @@ http.createServer(async (req, res) => {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (u.pathname === '/health') return res.end('ok');
-  // 臺中市政府開放資料：市府主機擋國外連線，由台灣機房代抓（只限這幾個固定網址，快取 60 秒）
-  if (u.pathname.startsWith('/raw/')) {
-    const src = RAW[u.pathname.slice(5)];
-    if (!src) { res.writeHead(404); return res.end('not found'); }
-    try {
-      const body = await raw(u.pathname.slice(5), src);
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end(body);
-    } catch (e) {
-      res.writeHead(502, { 'content-type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ error: '代抓失敗：' + e.message }));
-    }
-  }
   if (u.pathname !== '/avail' || req.method !== 'GET') { res.writeHead(404); return res.end('not found'); }
+  if (!origin || !ORIGINS.includes(origin)) { res.writeHead(403); return res.end('forbidden'); }
   let id = (u.searchParams.get('id') || '').replace(/^tdx:/, ''), city = 'Taichung';
   const m2 = id.match(/^([A-Za-z]+):(.+)$/);
   if (m2) { city = m2[1]; id = m2[2]; }

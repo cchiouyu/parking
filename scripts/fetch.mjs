@@ -1,19 +1,12 @@
-// 抓臺中市路外停車場（含剩餘車位），整理成 site/data/parking.json 給網頁讀。
+// 抓各縣市路外停車場（含剩餘車位），整理成 site/data/parking.json 給網頁讀。
 // 由 GitHub Actions 定期執行（.github/workflows/update.yml），不需要伺服器。
 //
-// 資料來源，依序嘗試：
-//   1. 臺中市政府資料開放平臺「臺中市路外剩餘車位」（data.gov.tw 83931）直接下載
-//   2. 同一份檔案經 movie 專案的台灣機房代抓服務（RELAY_URL／RELAY_TOKEN）：市府主機常擋國外連線
-//   3. 交通部 TDX 停車場 API（TDX_CLIENT_ID／TDX_CLIENT_SECRET）
-// 有 TDX 金鑰時，另外用 TDX 的停車場基本資料補上收費說明、公有/民營。
+// 資料來源：交通部 TDX 停車場 API（TDX_CLIENT_ID／TDX_CLIENT_SECRET）；台中的收費另外用停車管理處收費表（fees.mjs）。
 // 金鑰只放在 GitHub secrets，不寫在程式裡。
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fetchOfficialFees, normName, normDist, baseName } from './fees.mjs';
 
 const OUT_DIR = process.argv[2] || 'site/data';
-const DATASET_ID = '83931';
-// data.gov.tw 上記載的下載網址；抓不到時會再查一次 data.gov.tw 看網址有沒有換
-const FALLBACK_URL = 'https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=4f9c4d26-d826-4277-8f8a-6d2469fe9653';
 const UA = 'Mozilla/5.0 (personal accessible-parking viewer; low frequency)';
 const TDX = 'https://tdx.transportdata.tw';
 const log = (...a) => console.log(...a);
@@ -51,20 +44,6 @@ function findRecords(j, depth = 0) {
   }
   if (j && typeof j === 'object' && depth < 4) {
     for (const v of Object.values(j)) { const r = findRecords(v, depth + 1); if (r) return r; }
-  }
-  return null;
-}
-
-// 依欄位名稱（正規表示式，依優先順序）取值
-function pick(rec, patterns, wantNumber = false) {
-  const keys = Object.keys(rec);
-  for (const p of patterns) {
-    for (const k of keys) {
-      if (!p.test(k)) continue;
-      const v = rec[k];
-      if (wantNumber) { const n = num(v); if (n !== null) return n; }
-      else if (v !== null && v !== undefined && String(str(v)).trim() !== '') return String(str(v)).trim();
-    }
   }
   return null;
 }
@@ -128,57 +107,7 @@ function classify(lot, ov) {
   return 'unknown';
 }
 
-// ---------- 來源 1、2：臺中市開放資料 ----------
-async function taichungUrl() {
-  try {
-    const j = parseJson(await get(`https://data.gov.tw/api/v2/rest/dataset/${DATASET_ID}`, { timeout: 20000 }));
-    const d = (j.result?.distribution || []).find(x => /json/i.test(x.resourceFormat)) || j.result?.distribution?.[0];
-    if (d?.resourceDownloadUrl) return d.resourceDownloadUrl;
-  } catch (e) { log('data.gov.tw 查詢失敗：', e.message); }
-  return FALLBACK_URL;
-}
-
-async function fetchTaichung() {
-  const url = await taichungUrl();
-  const tries = [['直接', () => get(url)]];
-  if (process.env.RELAY_URL && process.env.RELAY_TOKEN) {
-    tries.push(['台灣代抓', () => get(`${process.env.RELAY_URL.replace(/\/$/, '')}/?url=${encodeURIComponent(url)}`,
-      { headers: { 'x-relay-token': process.env.RELAY_TOKEN } })]);
-  }
-  for (const [how, fn] of tries) {
-    try {
-      const text = await fn();
-      const recs = findRecords(parseJson(text));
-      if (!recs?.length) throw new Error('找不到資料陣列');
-      log(`臺中市開放資料（${how}）：${recs.length} 筆；第一筆欄位：${Object.keys(recs[0]).join(', ')}`);
-      return { recs, how };
-    } catch (e) { log(`臺中市開放資料（${how}）失敗：`, e.message); }
-  }
-  return null;
-}
-
-function normTaichung(r) {
-  const coord = fixCoord(
-    pick(r, [/^lat$/i, /latitude/i, /^緯度/, /緯度|Y座標|^y$/i], true),
-    pick(r, [/^lng$/i, /^lon$/i, /longitude/i, /^經度/, /經度|X座標|^x$/i], true));
-  if (!coord) return null;
-  const name = pick(r, [/^position$/i, /^(car)?park(ing)?name$/i, /^name$/i, /停車場名稱|名稱/]);
-  if (!name) return null;
-  return {
-    id: String(pick(r, [/^id$/i, /^seqno$/i, /編號|代碼/]) ?? name),
-    name,
-    lat: coord[0], lng: coord[1],
-    // 剩餘汽車位：AvailableCar（有些版本只有 AvailableCarRGB 色碼，不是數字就不採用）
-    avail: pick(r, [/^availablecar$/i, /^availablecar(?!rgb)/i, /^(car)?avail/i, /剩餘.*汽車|汽車.*剩餘|剩餘車位/], true),
-    total: pick(r, [/^totalcar$/i, /^total(car|space)/i, /汽車.*總|總.*汽車|總車位/], true),
-    fee: pick(r, [/fare|fee|charge|price|rate/i, /收費|費率/]),
-    address: pick(r, [/^address$/i, /地址/]),
-    opText: [pick(r, [/^keyword$/i]), pick(r, [/type|類別|經營|營運/i])].filter(Boolean).join(' '),
-    updated: pick(r, [/update|datetime|time|更新/i]),
-  };
-}
-
-// ---------- 來源 3：TDX ----------
+// ---------- 交通部 TDX ----------
 async function tdxToken() {
   const id = process.env.TDX_CLIENT_ID, secret = process.env.TDX_CLIENT_SECRET;
   if (!id || !secret) return null;
@@ -317,7 +246,7 @@ async function fetchExtraCity(token, c, ov) {
       id: `tdx:${c.code}:${id}`, name, area: town ? `${town} · ${c.label}` : c.label,
       lat, lng, avail: car ? num(car.AvailableSpaces) : null, total: car ? num(car.NumberOfSpaces) : null, t: car ? epoch(a.DataCollectTime) : null,
       fee: fee && !/^(未知|無|-)$/.test(fee) ? fee : null, address: address || null, kind,
-      progressive: false, feeFixed: false, feeSource: fee && !/^(未知|無|-)$/.test(fee) ? 'tdx' : null, city: c.city,
+      feeFixed: false, feeSource: fee && !/^(未知|無|-)$/.test(fee) ? 'tdx' : null, city: c.city,
     });
   };
   for (const p of parks) {
@@ -377,29 +306,9 @@ async function keepPrevAvail(lots, city, label) {
 }
 
 // ---------- 臺中市：完整整理（名單＋車位＋收費） ----------
-let sample = null, source = '交通部 TDX';
 async function buildTaichung(ov) {
-  const tc = await fetchTaichung();
-  const td = await fetchTdx();
-  let lots;
-
-  if (tc) {
-    lots = tc.recs.map(normTaichung).filter(Boolean);
-    source = '臺中市政府開放資料';
-    if (td?.length) { // 用 TDX 補收費、地址、公有/民營（同名或 60 公尺內視為同一場）
-      for (const l of lots) {
-        const m = td.find(t => t.name === l.name) || td.find(t => dist([l.lat, l.lng], [t.lat, t.lng]) < 60);
-        if (!m) continue;
-        l.fee ??= m.fee; l.address ??= m.address; l.isPublic ??= m.isPublic; l.opKind ??= m.opKind;
-        l.opText = [l.opText, m.opText].filter(Boolean).join(' ');
-        if (l.avail === null) { l.avail = m.avail; l.total ??= m.total; l.updated = m.updated; }
-      }
-      source += '＋交通部 TDX';
-    }
-  } else if (td?.length) {
-    lots = td; source = '交通部 TDX';
-  } else return null; // 台中抓不到：由 main 沿用網站上的資料
-  sample = { source, taichung: tc?.recs.slice(0, 3) ?? null, tdx: td?.slice(0, 3) ?? null };
+  const lots = await fetchTdx();
+  if (!lots?.length) return null; // 台中抓不到：由 main 沿用網站上的資料
 
   const out = [];
   const seen = new Set();
@@ -467,7 +376,6 @@ async function buildTaichung(ov) {
       avail: l.avail, total: l.total, t: l.avail === null ? null : epoch(l.updated),
       fee: l.fee || null, address: l.address || null,
       kind, // public | outsourced | private | unknown
-      progressive: /累進/.test(l.fee || ''),
       feeFixed: !!l.feeFixed,
       feeSource: l.feeSource || (l.fee ? 'tdx' : null), // manual | official | tdx
     });
@@ -519,15 +427,14 @@ async function main() {
   if (!out.length) throw new Error('整理後沒有任何停車場');
   const kinds = {}; for (const l of out) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
   log('類別：', JSON.stringify(kinds), '；有剩餘車位數：', out.filter(l => l.avail >= 0 && l.avail !== null).length,
-    '；有收費說明：', out.filter(l => l.fee).length, '；累進：', out.filter(l => l.progressive).length);
+    '；有收費說明：', out.filter(l => l.fee).length);
   for (const l of out.filter((_, i) => i % 80 === 0)) log('  範例：', JSON.stringify(l));
 
   await mkdir(OUT_DIR, { recursive: true });
   // updated＝最近一次真的抓到車位的時間（都沿用時不變）
   const last = Math.max(0, ...Object.values(availAt));
-  const data = { updated: new Date((last || now) * 1000).toISOString(), source, count: out.length, availAt, listAt, lots: out };
+  const data = { updated: new Date((last || now) * 1000).toISOString(), source: '交通部 TDX', count: out.length, availAt, listAt, lots: out };
   await writeFile(`${OUT_DIR}/parking.json`, JSON.stringify(data));
-  if (sample) await writeFile(`${OUT_DIR}/source-sample.json`, JSON.stringify(sample, null, 1)); // 除錯用：原始資料前 3 筆
 }
 
 main().catch(e => { console.error('失敗：', e.message); process.exit(1); });
