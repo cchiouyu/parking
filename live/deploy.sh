@@ -1,12 +1,31 @@
 #!/bin/bash
 # 在 Google Cloud Shell 執行：把即時車位查詢服務部署到台灣機房
-#   git clone https://github.com/cchiouyu/parking && bash parking/live/deploy.sh
+#   第一次：git clone https://github.com/cchiouyu/parking && NEW=1 bash parking/live/deploy.sh
+#   更新：  bash ~/parking/live/deploy.sh（會自動找到原本的專案）
 set -e
-PROJECT=$(gcloud config get-value project 2>/dev/null)
-if [ -z "$PROJECT" ]; then
-  PROJECT=$(gcloud projects list --format='value(projectId)' --limit=1)
-  gcloud config set project "$PROJECT"
+# 先找出已經有 parking-live 的專案，避免裝到別的專案（帳號裡可能有好幾個）
+has_service() {
+  [ -n "$1" ] && gcloud run services describe parking-live --project "$1" --region asia-east1 \
+    --format='value(metadata.name)' --quiet >/dev/null 2>&1
+}
+CURRENT=$(gcloud config get-value project 2>/dev/null || true)
+if [ "$NEW" = "1" ]; then
+  PROJECT=$CURRENT   # 第一次部署：裝在目前選定的專案
+  if [ -z "$PROJECT" ]; then echo "請先選專案：gcloud config set project 專案ID"; exit 1; fi
+else
+  echo "== 尋找原本的服務在哪個專案"
+  PROJECT=""
+  LIST=$(gcloud projects list --format='value(projectId)') || { echo "讀不到專案清單，可能還沒登入。請先執行 gcloud auth login"; exit 1; }
+  for P in $CURRENT $LIST; do
+    if has_service "$P"; then PROJECT=$P; break; fi
+  done
+  if [ -z "$PROJECT" ]; then
+    echo "找不到已經部署的 parking-live，先停下來，沒有變更任何東西。請截圖給 Claude。"
+    echo "找過的專案："; echo "$LIST"
+    exit 1
+  fi
 fi
+gcloud config set project "$PROJECT" 2>/dev/null
 echo "== 專案：$PROJECT"
 
 echo "== 啟用需要的服務（第一次約 1 分鐘）"

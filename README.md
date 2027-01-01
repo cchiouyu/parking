@@ -40,7 +40,7 @@ Google 金鑰放在 GitHub secret `GOOGLE_MAPS_KEY`，發布時由 Actions 寫�
 列表上的剩餘車位約 1～2 小時更新一次，不一定是最新的。每張卡片的「更新車位」按鈕會即時查詢：
 
 - `live/`：小服務，部署在 Google Cloud Run 台灣機房（asia-east1，服務名稱 `parking-live`），持有 TDX 金鑰，向 TDX 查各縣市剩餘車位（整份快取 3 分鐘，所有人共用），只回應 `https://cchiouyu.github.io` 的網頁，每天最多查 60 次（`DAILY_MAX`）；超過或失敗時網頁改用網站上的資料
-- 部署：在 Google Cloud Shell 執行 `git clone https://github.com/cchiouyu/parking && bash parking/live/deploy.sh`，依提示貼上 TDX 金鑰，最後把印出的網址存成 GitHub secret `LIVE_URL`
+- 部署：在 Google Cloud Shell 執行 `git clone https://github.com/cchiouyu/parking && NEW=1 bash parking/live/deploy.sh`（先選好專案），依提示貼上 TDX 金鑰，最後把印出的網址存成 GitHub secret `LIVE_URL`
 - 沒設定 `LIVE_URL` 時網頁不顯示這個按鈕
 
 ## 檔案
@@ -67,7 +67,7 @@ Google 金鑰放在 GitHub secret `GOOGLE_MAPS_KEY`，發布時由 Actions 寫�
 - 公有／民營：看 TDX 的 OperationType；公營但名稱是業者（TIMES、嘟嘟房、○○有限公司…）的當作公有委外。可在 `data/overrides.json` 的 `YilanCounty: { private, outsourced, public, exclude }` 手動修正。
 - 收費：TDX 全部是「未知」，顯示「依現場公告」。
 - 身障優惠：宜蘭公有路外停車場的優惠由各場自訂，所以標「♿ 優惠依現場」；路邊規定寫在頁面上方的說明。
-- 即時「更新車位」：代碼格式 `tdx:YilanCounty:<ID>`（改了 `live/` 要重新執行 `bash live/deploy.sh` 才會生效）。
+- 即時「更新車位」：代碼格式 `tdx:YilanCounty:<ID>`（改了 `live/` 要重新執行 `bash live/deploy.sh` 才會生效，會自動找到原本的專案）。
 - 檢查其他縣市資料：Actions → probe-cities → Run workflow（填 TDX 縣市代碼，例如 `Taipei Tainan`）。
 
 ## 車位數字的可信度處理

@@ -114,6 +114,10 @@ if (process.env.FIND) for (const c of cities) {
 if (process.env.LIVECHECK && process.env.LIVE_URL) {
   const base = process.env.LIVE_URL.replace(/[\s"']/g, '').replace(/\/$/, '');
   console.log('\n----- 即時車位服務 -----');
+  // 2026-12-24 之後的新版：沒有來源的查詢回 403、/raw/ 已移除回 404（兩個都不會用到 TDX 點數）
+  const noOrigin = (await fetch(`${base}/avail?id=tdx:01P0C0001E`)).status;
+  const raw = (await fetch(`${base}/raw/x`, { headers: { origin: 'https://cchiouyu.github.io' } })).status;
+  console.log(`  沒有來源 → HTTP ${noOrigin}，/raw/ → HTTP ${raw}（新版應為 403、404）`);
   for (const id of ['tdx:01P0C0001E', 'tdx:07P0C0003A', 'tdx:YilanCounty:58', 'tdx:Taipei:TPE0096', 'tdx:Tainan:00343229']) {
     const r = await fetch(`${base}/avail?id=${encodeURIComponent(id)}`, { headers: { origin: 'https://cchiouyu.github.io' } });
     console.log(`  ${id} → HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
